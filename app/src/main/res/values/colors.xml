@@ -1,2 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources></resources>
+<resources>
+    <color name="nirog_primary">#0F766E</color>
+    <color name="nirog_teal_light">#14B8A6</color>
+    <color name="nirog_mint_bg">#F3FAF8</color>
+    <color name="nirog_mint_surface">#E6F4F1</color>
+    <color name="nirog_marigold">#F59E0B</color>
+    <color name="nirog_text">#12312E</color>
+    <color name="nirog_text_secondary">#55696A</color>
+</resources>

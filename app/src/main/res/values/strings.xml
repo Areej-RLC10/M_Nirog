@@ -1,8 +1,9 @@
 <resources>
-    <string name="app_name">M-Nirog</string>
     <string name="nav_back">Back</string>
-    <string name="tab_checkup">Checkup</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_checkup">Home</string>
     <string name="tab_bookings">Bookings</string>
+    <string name="tab_alerts">Alerts</string>
     <string name="tab_profile">Profile</string>
 
     <string name="login_title">Log in</string>
@@ -24,16 +25,16 @@
     <string name="slot_hold_expired_body">You were not charged. Please choose a time again.</string>
     <string name="choose_another_slot">Choose another slot</string>
 
-    <string name="my_bookings_title">My bookings</string>
-    <string name="no_bookings_title">No bookings yet</string>
-    <string name="no_bookings_body">Book your first checkup. A picker comes to your home.</string>
+    <string name="my_bookings_title">Bookings</string>
+    <string name="no_bookings_title">No checkups yet</string>
+    <string name="no_bookings_body">Book your first home blood checkup. A sample collector comes to your doorstep.</string>
     <string name="book_a_checkup">Book a checkup</string>
 
     <string name="verify_results">Verify results</string>
     <string name="view_report">View report</string>
     <string name="book_again">Book again</string>
     <string name="book_another">Book another checkup</string>
-    <string name="contact_support">Contact support</string>
+    <string name="contact_support">Call support</string>
     <string name="view_recollection_details">View recollection details</string>
 
     <string name="profile_title">Profile</string>

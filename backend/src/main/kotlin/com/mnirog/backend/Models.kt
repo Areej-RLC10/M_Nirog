@@ -39,6 +39,21 @@ data class AuthResponse(
     val phone: String,
     val role: String,
     val consentVersion: String?,
+    val fullName: String = "",
+    val isOwner: Boolean = false,
+    val city: String = "",
+)
+
+@Serializable
+data class SessionInfoResponse(
+    val userId: String,
+    val phone: String,
+    val fullName: String,
+    val role: String,
+    val isOwner: Boolean,
+    val city: String,
+    val nmcNumber: String,
+    val consentVersion: String?,
 )
 
 @Serializable
@@ -81,6 +96,13 @@ data class CreateBookingRequest(
 )
 
 @Serializable
+data class RescheduleBookingRequest(
+    val slotId: String,
+    val city: String? = null,
+    val addressLine: String? = null,
+)
+
+@Serializable
 data class BookingDto(
     val id: String,
     val packageId: String,
@@ -101,6 +123,16 @@ data class BookingDto(
     val recollectionCount: Int = 0,
     val verificationDeadlineMs: Long? = null,
     val isUrgent: Boolean = false,
+    val paymentProvider: String? = null,
+    val paymentTransactionId: String? = null,
+    val paidAtMs: Long? = null,
+    val paymentStatus: String? = null,
+)
+
+@Serializable
+data class CancelBookingResponse(
+    val status: String,
+    val refundInitiated: Boolean = false,
 )
 
 @Serializable
@@ -114,6 +146,7 @@ data class AddressDto(
 @Serializable
 data class ProfileDto(
     val fullName: String,
+    val email: String = "",
     val dob: String,
     val gender: String,
     val addresses: List<AddressDto>,
@@ -122,6 +155,7 @@ data class ProfileDto(
 @Serializable
 data class UpdateProfileRequest(
     val fullName: String,
+    val email: String = "",
     val dob: String,
     val gender: String,
 )
@@ -205,6 +239,7 @@ data class ReportDetailDto(
     val doctorNote: String? = null,
     val isUrgent: Boolean = false,
     val verificationDeadlineMs: Long? = null,
+    val hasPdf: Boolean = false,
 )
 
 @Serializable
@@ -261,4 +296,256 @@ data class NotificationDto(
 data class NotificationsResponse(
     val unreadCount: Int,
     val items: List<NotificationDto>,
+)
+
+@Serializable
+data class PickerSummaryDto(
+    val id: String,
+    val fullName: String,
+    val phone: String,
+    val city: String,
+    val activePickups: Int,
+)
+
+@Serializable
+data class DispatcherBookingDto(
+    val bookingId: String,
+    val pickupId: String? = null,
+    val patientName: String,
+    val patientPhone: String,
+    val packageName: String,
+    val city: String,
+    val dateLabel: String,
+    val slotLabel: String,
+    val addressLine: String,
+    val status: String,
+    val pickupStatus: String? = null,
+    val pickerId: String? = null,
+    val pickerName: String? = null,
+    val pickerPhone: String? = null,
+    val arrivedAtMs: Long? = null,
+    val hasPhotoProof: Boolean = false,
+    val recollectionReason: String? = null,
+    val recollectionCount: Int = 0,
+)
+
+@Serializable
+data class DispatcherOverviewDto(
+    val unassignedBookings: List<DispatcherBookingDto>,
+    val activePickups: List<DispatcherBookingDto>,
+    val noShowQueue: List<DispatcherBookingDto>,
+    val pickers: List<PickerSummaryDto>,
+)
+
+@Serializable
+data class AssignPickerRequest(
+    val pickerId: String,
+    val reason: String? = null,
+)
+
+@Serializable
+data class DispatcherNoShowRecollectRequest(
+    val reason: String,
+)
+
+@Serializable
+data class LabQueueItemDto(
+    val bookingId: String,
+    val packageId: String,
+    val packageName: String,
+    val patientName: String,
+    val city: String,
+    val dateLabel: String,
+    val slotLabel: String,
+    val status: String,
+    val sampleBarcode: String? = null,
+    val assignedLabId: String? = null,
+    val includedTests: List<String>,
+    val values: List<LabValueDto>,
+    val flaggedReason: String? = null,
+    val hasPdf: Boolean = false,
+    val isUrgent: Boolean = false,
+    val recollectionCount: Int = 0,
+)
+
+@Serializable
+data class LabReceiveRequest(
+    val barcode: String,
+)
+
+@Serializable
+data class LabValueInput(
+    val id: String = "",
+    val name: String,
+    val value: String,
+    val unit: String,
+    val referenceLow: String,
+    val referenceHigh: String,
+    val flag: String? = null,
+)
+
+@Serializable
+data class UploadLabReportRequest(
+    val values: List<LabValueInput>,
+    val pdfBase64: String = "",
+    val urgent: Boolean = false,
+)
+
+@Serializable
+data class RejectSampleRequest(
+    val reason: String,
+)
+
+@Serializable
+data class DoctorQueueItemDto(
+    val bookingId: String,
+    val packageName: String,
+    val patientName: String,
+    val patientGender: String,
+    val patientDob: String,
+    val city: String,
+    val dateLabel: String,
+    val status: String,
+    val assignedDoctorId: String? = null,
+    val values: List<LabValueDto>,
+    val isUrgent: Boolean = false,
+    val hasPdf: Boolean = false,
+    val verificationDeadlineMs: Long? = null,
+    val flaggedReason: String? = null,
+)
+
+@Serializable
+data class DoctorCompleteRequest(
+    val advice: String,
+    val nmcNumber: String? = null,
+    val doctorName: String? = null,
+    val urgent: Boolean? = null,
+)
+
+@Serializable
+data class DoctorReturnRequest(
+    val reason: String,
+)
+
+@Serializable
+data class AdminUserDto(
+    val id: String,
+    val phone: String,
+    val fullName: String,
+    val role: String,
+    val city: String,
+    val nmcNumber: String,
+    val isActive: Boolean,
+    val isOwner: Boolean,
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class CreateStaffUserRequest(
+    val phone: String,
+    val fullName: String,
+    val role: String,
+    val city: String = "",
+    val nmcNumber: String = "",
+)
+
+@Serializable
+data class ToggleUserActiveRequest(
+    val active: Boolean,
+    val reason: String = "",
+)
+
+@Serializable
+data class AdminBookingSummaryDto(
+    val id: String,
+    val patientName: String,
+    val patientPhone: String,
+    val packageName: String,
+    val city: String,
+    val dateLabel: String,
+    val slotLabel: String,
+    val addressLine: String,
+    val totalNpr: Int,
+    val status: String,
+    val pickerName: String? = null,
+    val paymentStatus: String? = null,
+    val paymentProvider: String? = null,
+    val recollectionCount: Int = 0,
+    val updatedAtMs: Long,
+)
+
+@Serializable
+data class AdminOverrideReassignRequest(
+    val pickerId: String,
+    val reason: String,
+)
+
+@Serializable
+data class AdminOverrideReasonRequest(
+    val reason: String,
+)
+
+@Serializable
+data class AdminRefundItemDto(
+    val paymentId: String,
+    val bookingId: String,
+    val patientName: String,
+    val patientPhone: String,
+    val packageName: String,
+    val amountPaisa: Int,
+    val provider: String,
+    val pidx: String? = null,
+    val paymentStatus: String,
+    val bookingStatus: String,
+    val refundReason: String? = null,
+    val refundedAtMs: Long? = null,
+    val createdAtMs: Long,
+)
+
+@Serializable
+data class AdminPackageUpdateRequest(
+    val name: String,
+    val priceNpr: Int,
+    val fastingHours: Int,
+    val description: String,
+    val includedTests: List<String>,
+)
+
+@Serializable
+data class AdminCreatePackageRequest(
+    val id: String,
+    val name: String,
+    val priceNpr: Int,
+    val fastingHours: Int,
+    val description: String,
+    val includedTests: List<String>,
+)
+
+@Serializable
+data class AdminSlotDto(
+    val id: String,
+    val city: String,
+    val dateIso: String,
+    val label: String,
+    val capacity: Int,
+    val bookedCount: Int,
+    val remaining: Int,
+)
+
+@Serializable
+data class AdminUpdateSlotRequest(
+    val capacity: Int,
+)
+
+@Serializable
+data class AuditLogDto(
+    val id: String,
+    val actorUserId: String? = null,
+    val actorName: String? = null,
+    val actorRole: String,
+    val action: String,
+    val targetType: String,
+    val targetId: String,
+    val reason: String,
+    val createdAtMs: Long,
 )

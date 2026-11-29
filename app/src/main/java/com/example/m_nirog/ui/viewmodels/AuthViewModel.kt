@@ -3,8 +3,10 @@ package com.example.m_nirog.ui.viewmodels
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.m_nirog.BuildConfig
 import com.example.m_nirog.core.ApiClient
 import com.example.m_nirog.core.SessionStore
+import com.example.m_nirog.data.friendlyMessage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,11 +30,21 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     private val store = SessionStore(app)
     private val api = ApiClient(store)
 
+    private val initialRole = store.role()
+    private val initialRoleAllowed = isRoleAllowedInCurrentApp(initialRole)
+    private val initialLoggedIn = store.isLoggedIn() && !store.accessToken().isNullOrBlank() && initialRoleAllowed
+
+    init {
+        if (store.isLoggedIn() && !initialRoleAllowed) {
+            store.clear()
+        }
+    }
+
     private val _state = MutableStateFlow(
         AuthState(
-            loggedIn = store.isLoggedIn() && !store.accessToken().isNullOrBlank(),
-            consented = store.consentVersion() == CONSENT_VERSION,
-            role = store.role(),
+            loggedIn = initialLoggedIn,
+            consented = if (initialLoggedIn) store.consentVersion() == CONSENT_VERSION else false,
+            role = if (initialLoggedIn) initialRole else if (BuildConfig.IS_STAFF_APP) "" else "PATIENT",
         )
     )
     val state: StateFlow<AuthState> = _state.asStateFlow()
@@ -59,7 +71,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                 val devOtp = json.optString("devOtp").takeIf { it.isNotBlank() }
                 _state.update { it.copy(otpSent = true, devOtp = devOtp, busy = false, error = null) }
             }.onFailure { e ->
-                _state.update { it.copy(busy = false, error = e.message ?: "Could not send OTP") }
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
         }
     }
@@ -81,10 +93,25 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
             }.onSuccess { json ->
                 val access = json.getString("accessToken")
                 val refresh = json.getString("refreshToken")
-                val role = json.optString("role", "PATIENT")
+                val role = json.optString("role", "PATIENT").uppercase()
+                if (!isRoleAllowedInCurrentApp(role)) {
+                    store.clear()
+                    val msg = if (BuildConfig.IS_STAFF_APP) {
+                        "Staff access required. Patients should use the M-Nirog app."
+                    } else {
+                        "This is a staff account. Please sign in using the M-Nirog Staff app."
+                    }
+                    _state.update {
+                        it.copy(loggedIn = false, busy = false, error = msg)
+                    }
+                    return@onSuccess
+                }
                 val serverConsent = json.optString("consentVersion").takeIf { it.isNotBlank() }
                 store.saveTokens(access, refresh)
                 store.saveRole(role)
+                store.saveFullName(json.optString("fullName", ""))
+                store.saveIsOwner(json.optBoolean("isOwner", false))
+                store.saveCity(json.optString("city", ""))
                 store.setLoggedIn(true)
                 if (serverConsent == CONSENT_VERSION) {
                     store.saveConsent(CONSENT_VERSION)
@@ -99,7 +126,7 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
             }.onFailure { e ->
-                _state.update { it.copy(busy = false, error = e.message ?: "Invalid OTP") }
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
         }
     }
@@ -117,6 +144,15 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
     fun logout() {
         store.clear()
         _state.value = AuthState()
+    }
+
+    private fun isRoleAllowedInCurrentApp(role: String): Boolean {
+        val normalized = role.uppercase()
+        return if (BuildConfig.IS_STAFF_APP) {
+            normalized in setOf("PICKER", "LAB", "DOCTOR", "DISPATCHER", "ADMIN")
+        } else {
+            normalized == "PATIENT"
+        }
     }
 
     companion object {

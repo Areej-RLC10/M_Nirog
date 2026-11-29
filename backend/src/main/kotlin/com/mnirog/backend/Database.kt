@@ -55,14 +55,24 @@ object Database {
                         id TEXT PRIMARY KEY,
                         phone TEXT UNIQUE NOT NULL,
                         full_name TEXT NOT NULL DEFAULT '',
+                        email TEXT NOT NULL DEFAULT '',
                         dob TEXT NOT NULL DEFAULT '',
                         gender TEXT NOT NULL DEFAULT '',
                         role TEXT NOT NULL DEFAULT 'PATIENT',
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                        is_owner BOOLEAN NOT NULL DEFAULT FALSE,
+                        city TEXT NOT NULL DEFAULT '',
+                        nmc_number TEXT NOT NULL DEFAULT '',
                         consent_version TEXT,
                         consented_at_ms BIGINT,
                         fcm_token TEXT,
                         created_at_ms BIGINT NOT NULL
                     );
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_owner BOOLEAN NOT NULL DEFAULT FALSE;
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS city TEXT NOT NULL DEFAULT '';
+                    ALTER TABLE users ADD COLUMN IF NOT EXISTS nmc_number TEXT NOT NULL DEFAULT '';
                     CREATE TABLE IF NOT EXISTS otp_codes (
                         phone TEXT PRIMARY KEY,
                         code TEXT NOT NULL,
@@ -73,11 +83,6 @@ object Database {
                         last_sent_at_ms BIGINT NOT NULL DEFAULT 0,
                         locked_until_ms BIGINT NOT NULL DEFAULT 0
                     );
-                    ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0;
-                    ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS send_count INT NOT NULL DEFAULT 0;
-                    ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS window_start_ms BIGINT NOT NULL DEFAULT 0;
-                    ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS last_sent_at_ms BIGINT NOT NULL DEFAULT 0;
-                    ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS locked_until_ms BIGINT NOT NULL DEFAULT 0;
                     ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS attempts INT NOT NULL DEFAULT 0;
                     ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS send_count INT NOT NULL DEFAULT 0;
                     ALTER TABLE otp_codes ADD COLUMN IF NOT EXISTS window_start_ms BIGINT NOT NULL DEFAULT 0;
@@ -122,12 +127,16 @@ object Database {
                         recollection_reason TEXT,
                         recollection_count INT NOT NULL DEFAULT 0,
                         verification_deadline_ms BIGINT,
+                        assigned_lab_id TEXT REFERENCES users(id),
+                        assigned_doctor_id TEXT REFERENCES users(id),
                         created_at_ms BIGINT NOT NULL,
                         updated_at_ms BIGINT NOT NULL
                     );
                     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS recollection_reason TEXT;
                     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS recollection_count INT NOT NULL DEFAULT 0;
                     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS verification_deadline_ms BIGINT;
+                    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS assigned_lab_id TEXT REFERENCES users(id);
+                    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS assigned_doctor_id TEXT REFERENCES users(id);
                     CREATE TABLE IF NOT EXISTS pickups (
                         id TEXT PRIMARY KEY,
                         booking_id TEXT UNIQUE NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -150,20 +159,48 @@ object Database {
                         flagged_reason TEXT,
                         flagged_at_ms BIGINT,
                         verified_at_ms BIGINT,
-                        signed_at_ms BIGINT
+                        signed_at_ms BIGINT,
+                        updated_at_ms BIGINT
                     );
                     ALTER TABLE lab_reports ADD COLUMN IF NOT EXISTS doctor_advice TEXT NOT NULL DEFAULT '';
                     ALTER TABLE lab_reports ADD COLUMN IF NOT EXISTS flagged_reason TEXT;
                     ALTER TABLE lab_reports ADD COLUMN IF NOT EXISTS flagged_at_ms BIGINT;
+                    ALTER TABLE lab_reports ADD COLUMN IF NOT EXISTS updated_at_ms BIGINT;
                     CREATE TABLE IF NOT EXISTS payments (
                         id TEXT PRIMARY KEY,
                         booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
                         provider TEXT NOT NULL,
                         pidx TEXT,
+                        transaction_id TEXT,
                         amount_paisa INT NOT NULL,
                         status TEXT NOT NULL,
+                        refund_reason TEXT,
+                        refunded_at_ms BIGINT,
                         created_at_ms BIGINT NOT NULL,
                         verified_at_ms BIGINT
+                    );
+                    ALTER TABLE payments ADD COLUMN IF NOT EXISTS refund_reason TEXT;
+                    ALTER TABLE payments ADD COLUMN IF NOT EXISTS refunded_at_ms BIGINT;
+                    ALTER TABLE payments ADD COLUMN IF NOT EXISTS transaction_id TEXT;
+                    CREATE TABLE IF NOT EXISTS booking_status_history (
+                        id TEXT PRIMARY KEY,
+                        booking_id TEXT NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+                        from_status TEXT,
+                        to_status TEXT NOT NULL,
+                        actor_user_id TEXT,
+                        note TEXT NOT NULL DEFAULT '',
+                        created_at_ms BIGINT NOT NULL
+                    );
+                    CREATE TABLE IF NOT EXISTS audit_logs (
+                        id TEXT PRIMARY KEY,
+                        actor_user_id TEXT REFERENCES users(id),
+                        actor_role TEXT NOT NULL,
+                        action TEXT NOT NULL,
+                        target_type TEXT NOT NULL,
+                        target_id TEXT NOT NULL,
+                        reason TEXT NOT NULL DEFAULT '',
+                        metadata_json TEXT NOT NULL DEFAULT '{}',
+                        created_at_ms BIGINT NOT NULL
                     );
                     CREATE TABLE IF NOT EXISTS health_records (
                         id TEXT PRIMARY KEY,
@@ -175,6 +212,14 @@ object Database {
                         mime_type TEXT NOT NULL,
                         created_at_ms BIGINT NOT NULL
                     );
+                    CREATE INDEX IF NOT EXISTS idx_bookings_user_created ON bookings (user_id, created_at_ms DESC);
+                    CREATE INDEX IF NOT EXISTS idx_bookings_status_hold ON bookings (status, hold_expires_at_ms);
+                    CREATE INDEX IF NOT EXISTS idx_bookings_status_verify ON bookings (status, verification_deadline_ms);
+                    CREATE INDEX IF NOT EXISTS idx_pickups_picker_updated ON pickups (picker_id, updated_at_ms DESC);
+                    CREATE INDEX IF NOT EXISTS idx_payments_booking_created ON payments (booking_id, created_at_ms DESC);
+                    CREATE INDEX IF NOT EXISTS idx_status_history_booking ON booking_status_history (booking_id, created_at_ms ASC);
+                    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at_ms DESC);
+                    CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs (target_type, target_id);
                     """.trimIndent(),
                 )
             }
@@ -209,53 +254,52 @@ object Database {
             }
 
             val todayNpt = LocalDate.now(ZoneId.of("Asia/Kathmandu"))
-            val cities = listOf("KTM", "PKR")
-            val labels = listOf("07:00-09:00", "09:00-11:00", "11:00-13:00")
             val firstDayIso = todayNpt.plusDays(1).toString()
+            BookingLifecycleService.ensureRollingSlots(conn)
+
+            data class SeedUser(
+                val phone: String,
+                val name: String,
+                val role: String,
+                val isOwner: Boolean = false,
+                val city: String = "",
+                val nmc: String = "",
+            )
+
+            val seedUsers = listOf(
+                SeedUser("+9779800000001", "M-Nirog Owner", "ADMIN", isOwner = true),
+                SeedUser("+9779800000002", "Staff Picker KTM", "PICKER", city = "KTM"),
+                SeedUser("+9779800000003", "Staff Picker PKR", "PICKER", city = "PKR"),
+                SeedUser("+9779800000004", "Ops Dispatcher", "DISPATCHER"),
+                SeedUser("+9779800000005", "Lab Technician", "LAB"),
+                SeedUser("+9779800000006", "Suman Adhikari", "DOCTOR", nmc = "14892"),
+                SeedUser("+9779841000001", "Sita Sharma", "PATIENT"),
+            )
+
             conn.prepareStatement(
                 """
-                INSERT INTO slots (id, city, date_iso, label, capacity, booked_count)
-                VALUES (?, ?, ?, ?, 6, 0)
-                ON CONFLICT (city, date_iso, label) DO NOTHING
+                INSERT INTO users (id, phone, full_name, role, is_active, is_owner, city, nmc_number, created_at_ms)
+                VALUES (?, ?, ?, ?, TRUE, ?, ?, ?, ?)
+                ON CONFLICT (phone) DO NOTHING
                 """.trimIndent(),
             ).use { ps ->
-                for (day in 1..5) {
-                    val dateIso = todayNpt.plusDays(day.toLong()).toString()
-                    for (city in cities) {
-                        for (label in labels) {
-                            ps.setString(1, "${city}_${dateIso}_${label}")
-                            ps.setString(2, city)
-                            ps.setString(3, dateIso)
-                            ps.setString(4, label)
-                            ps.addBatch()
-                        }
-                    }
+                seedUsers.forEach { u ->
+                    ps.setString(1, UUID.randomUUID().toString())
+                    ps.setString(2, u.phone)
+                    ps.setString(3, u.name)
+                    ps.setString(4, u.role)
+                    ps.setBoolean(5, u.isOwner)
+                    ps.setString(6, u.city)
+                    ps.setString(7, u.nmc)
+                    ps.setLong(8, now)
+                    ps.addBatch()
                 }
                 ps.executeBatch()
             }
 
-            conn.prepareStatement(
-                """
-                INSERT INTO users (id, phone, full_name, role, created_at_ms)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT (phone) DO NOTHING
-                """.trimIndent(),
-            ).use { ps ->
-                ps.setString(1, UUID.randomUUID().toString())
-                ps.setString(2, "+9779800000002")
-                ps.setString(3, "Staff Picker")
-                ps.setString(4, "PICKER")
-                ps.setLong(5, now)
-                ps.addBatch()
-
-                ps.setString(1, UUID.randomUUID().toString())
-                ps.setString(2, "+9779841000001")
-                ps.setString(3, "Sita Sharma")
-                ps.setString(4, "PATIENT")
-                ps.setLong(5, now)
-                ps.addBatch()
-
-                ps.executeBatch()
+            conn.createStatement().use { st ->
+                st.execute("UPDATE users SET is_owner = TRUE, is_active = TRUE WHERE phone = '+9779800000001' AND role = 'ADMIN'")
+                st.execute("UPDATE users SET city = 'KTM' WHERE phone = '+9779800000002' AND city = ''")
             }
 
             val hasPickups = conn.createStatement().use { st ->

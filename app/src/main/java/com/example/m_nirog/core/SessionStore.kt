@@ -28,6 +28,15 @@ class SessionStore(context: Context) : AuthTokenStore {
     fun consentVersion(): String? = prefs.getString("consent_version", null)
     fun saveConsent(version: String) = prefs.edit().putString("consent_version", version).apply()
 
+    fun fullName(): String = prefs.getString("full_name", "") ?: ""
+    fun saveFullName(name: String) = prefs.edit().putString("full_name", name).apply()
+
+    fun isOwner(): Boolean = prefs.getBoolean("is_owner", false)
+    fun saveIsOwner(owner: Boolean) = prefs.edit().putBoolean("is_owner", owner).apply()
+
+    fun city(): String = prefs.getString("city", "") ?: ""
+    fun saveCity(city: String) = prefs.edit().putString("city", city).apply()
+
     override fun role(): String = prefs.getString("role", "PATIENT") ?: "PATIENT"
     override fun saveRole(role: String) = prefs.edit().putString("role", role).apply()
 

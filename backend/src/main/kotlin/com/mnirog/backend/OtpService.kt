@@ -291,22 +291,39 @@ object OtpService {
                     var userId: String? = null
                     var role = "PATIENT"
                     var consentVersion: String? = null
+                    var isActive = true
+                    var fullName = ""
+                    var isOwner = false
+                    var city = ""
 
-                    conn.prepareStatement("SELECT id, role, consent_version FROM users WHERE phone = ?").use { ps ->
+                    conn.prepareStatement(
+                        "SELECT id, full_name, role, is_active, is_owner, city, consent_version FROM users WHERE phone = ?",
+                    ).use { ps ->
                         ps.setString(1, phone)
                         ps.executeQuery().use { rs ->
                             if (rs.next()) {
                                 userId = rs.getString("id")
+                                fullName = rs.getString("full_name")
                                 role = rs.getString("role")
+                                isActive = rs.getBoolean("is_active")
+                                isOwner = rs.getBoolean("is_owner")
+                                city = rs.getString("city")
                                 consentVersion = rs.getString("consent_version")
                             }
                         }
                     }
 
+                    if (userId != null && !isActive) {
+                        return@transaction HttpStatusCode.Forbidden to ErrorResponse(
+                            "ACCOUNT_DEACTIVATED",
+                            "Your account has been deactivated. Contact an administrator.",
+                        )
+                    }
+
                     if (userId == null) {
                         val newId = UUID.randomUUID().toString()
                         conn.prepareStatement(
-                            "INSERT INTO users (id, phone, role, created_at_ms) VALUES (?, ?, 'PATIENT', ?)",
+                            "INSERT INTO users (id, phone, role, is_active, is_owner, created_at_ms) VALUES (?, ?, 'PATIENT', TRUE, FALSE, ?)",
                         ).use { ps ->
                             ps.setString(1, newId)
                             ps.setString(2, phone)
@@ -323,6 +340,9 @@ object OtpService {
                         phone = phone,
                         role = role,
                         consentVersion = consentVersion,
+                        fullName = fullName,
+                        isOwner = isOwner,
+                        city = city,
                     )
                 }
             }

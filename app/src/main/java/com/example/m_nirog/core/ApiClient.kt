@@ -21,6 +21,9 @@ class ApiClient(
     suspend fun put(path: String, body: JSONObject): String =
         request("PUT", path, body.toString())
 
+    suspend fun delete(path: String): String =
+        request("DELETE", path, null)
+
     suspend fun getBytes(path: String): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
         val tokenUsed = store.accessToken()
         val first = executeGetBytes(path, tokenUsed)
@@ -44,7 +47,12 @@ class ApiClient(
                 return null
             }
             if (status !in 200..299) {
-                throw IllegalStateException("Download failed ($status)")
+                val errText = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val parsed = runCatching { JSONObject(errText) }.getOrNull()
+                val msg = parsed?.optString("message").orEmpty().ifBlank { "Unable to open file ($status)" }
+                val code = parsed?.optString("code").orEmpty()
+                if (code.isNotBlank()) throw AppError(code, msg)
+                throw IllegalStateException(msg)
             }
             val mime = conn.contentType ?: "application/octet-stream"
             val bytes = conn.inputStream.use { it.readBytes() }
@@ -86,13 +94,18 @@ class ApiClient(
             }
         }
         return try {
+            runCatching { android.util.Log.d("ApiClient", "--> $method $baseUrl$path") }
             if (jsonBody != null) {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
             }
             val status = conn.responseCode
+            runCatching { android.util.Log.d("ApiClient", "<-- $status $method $baseUrl$path") }
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             status to raw
+        } catch (t: Throwable) {
+            runCatching { android.util.Log.e("ApiClient", "ERR $method $baseUrl$path", t) }
+            throw t
         } finally {
             conn.disconnect()
         }
@@ -103,8 +116,8 @@ class ApiClient(
             val parsed = runCatching { JSONObject(raw) }.getOrNull()
             val code = parsed?.optString("code").orEmpty()
             val msg = parsed?.optString("message").orEmpty().ifBlank { "Server error ($status)" }
-            if (code == "CANCEL_NOT_ALLOWED" || code == "NOT_FOUND") {
-                throw AppError(code)
+            if (code.isNotBlank()) {
+                throw AppError(code, msg)
             }
             throw IllegalStateException(msg)
         }
@@ -121,7 +134,7 @@ class ApiClient(
             val body = JSONObject().put("refreshToken", refresh).toString()
             val (status, raw) = executeRaw("POST", "/auth/refresh", body, null)
             if (status !in 200..299) {
-                if (status == 401) store.clear()
+                if (status == 401 || status == 403) store.clear()
                 return null
             }
             return runCatching {

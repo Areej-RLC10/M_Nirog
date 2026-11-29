@@ -2,6 +2,7 @@ package com.mnirog.backend
 
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -30,21 +31,21 @@ import kotlinx.serialization.json.put
 import java.util.UUID
 
 private val khaltiJson = Json { ignoreUnknownKeys = true }
-private val khaltiHttp = HttpClient(CIO)
+private val khaltiHttp = HttpClient(CIO) {
+    install(HttpTimeout) {
+        connectTimeoutMillis = 15_000
+        requestTimeoutMillis = 30_000
+        socketTimeoutMillis = 25_000
+    }
+}
 
-private fun khaltiSecretKey(): String? = System.getenv("KHALTI_SECRET_KEY")?.trim()?.takeIf { it.isNotBlank() }
+private fun khaltiSecretKey(): String? = ServerConfig.khaltiSecretKey
 
-private fun khaltiBaseUrl(): String =
-    (System.getenv("KHALTI_BASE_URL")?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
-        ?: "https://dev.khalti.com/api/v2")
+private fun khaltiBaseUrl(): String = ServerConfig.khaltiBaseUrl
 
-private fun khaltiWebsiteUrl(): String =
-    (System.getenv("KHALTI_WEBSITE_URL")?.trim()?.takeIf { it.isNotBlank() }
-        ?: "https://mnirog.example.com")
+private fun khaltiWebsiteUrl(): String = ServerConfig.khaltiWebsiteUrl
 
-private fun khaltiReturnUrl(): String =
-    (System.getenv("KHALTI_RETURN_URL")?.trim()?.takeIf { it.isNotBlank() }
-        ?: "https://mnirog.example.com/khalti/callback")
+private fun khaltiReturnUrl(): String = ServerConfig.khaltiReturnUrl
 
 private fun toTenDigitNepalPhone(raw: String): String {
     val digits = raw.filter { it.isDigit() }
@@ -93,6 +94,7 @@ fun Route.registerKhaltiPaymentRoutes() {
             val amountPaisa: Int,
             val packageName: String,
             val customerName: String,
+            val customerEmail: String,
             val customerPhone: String,
         )
 
@@ -100,7 +102,7 @@ fun Route.registerKhaltiPaymentRoutes() {
             conn.prepareStatement(
                 """
                 SELECT b.status, b.total_npr, p.name AS package_name,
-                       u.full_name, u.phone
+                       u.full_name, u.email, u.phone
                 FROM bookings b
                 JOIN packages p ON p.id = b.package_id
                 JOIN users u ON u.id = b.user_id
@@ -110,13 +112,23 @@ fun Route.registerKhaltiPaymentRoutes() {
                 ps.setString(1, bookingId)
                 ps.setString(2, userId)
                 ps.executeQuery().use { rs ->
-                    if (!rs.next()) null else BookingPayRow(
-                        status = rs.getString("status"),
-                        amountPaisa = rs.getInt("total_npr") * 100,
-                        packageName = rs.getString("package_name"),
-                        customerName = rs.getString("full_name").ifBlank { "M-Nirog Patient" },
-                        customerPhone = toTenDigitNepalPhone(rs.getString("phone")),
-                    )
+                    if (!rs.next()) null else {
+                        val phoneTen = toTenDigitNepalPhone(rs.getString("phone"))
+                        val savedEmail = rs.getString("email").trim()
+                        val resolvedEmail = if (savedEmail.isNotBlank() && BookingLifecycleService.isValidEmailOrBlank(savedEmail)) {
+                            savedEmail
+                        } else {
+                            "${phoneTen}@patient.mnirog.com"
+                        }
+                        BookingPayRow(
+                            status = rs.getString("status"),
+                            amountPaisa = rs.getInt("total_npr") * 100,
+                            packageName = rs.getString("package_name"),
+                            customerName = rs.getString("full_name").ifBlank { "M-Nirog Patient" },
+                            customerEmail = resolvedEmail,
+                            customerPhone = phoneTen,
+                        )
+                    }
                 }
             }
         }
@@ -141,16 +153,24 @@ fun Route.registerKhaltiPaymentRoutes() {
                 "customer_info",
                 buildJsonObject {
                     put("name", row.customerName)
-                    put("email", "patient@mnirog.local")
+                    put("email", row.customerEmail)
                     put("phone", row.customerPhone)
                 },
             )
         }.toString()
 
-        val httpResp = khaltiHttp.post("${khaltiBaseUrl()}/epayment/initiate/") {
-            header("Authorization", "Key $secretKey")
-            contentType(ContentType.Application.Json)
-            setBody(payload)
+        val httpResp = runCatching {
+            khaltiHttp.post("${khaltiBaseUrl()}/epayment/initiate/") {
+                header("Authorization", "Key $secretKey")
+                contentType(ContentType.Application.Json)
+                setBody(payload)
+            }
+        }.getOrElse {
+            call.respond(
+                HttpStatusCode.ServiceUnavailable,
+                ErrorResponse("KHALTI_UNREACHABLE", "Khalti is taking too long to respond. Please try again."),
+            )
+            return@post
         }
         val rawResp = httpResp.bodyAsText()
         if (!httpResp.status.isSuccess()) {
@@ -224,8 +244,14 @@ fun Route.registerKhaltiPaymentRoutes() {
             call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
             return@post
         }
-        if (existingBooking.status == "PAID") {
-            call.respond(KhaltiVerifyResponse(paymentStatus = "Completed", transactionId = null, booking = existingBooking))
+        if (existingBooking.status in setOf("PAID", "PICKER_ASSIGNED")) {
+            call.respond(
+                KhaltiVerifyResponse(
+                    paymentStatus = "Completed",
+                    transactionId = existingBooking.paymentTransactionId,
+                    booking = existingBooking,
+                ),
+            )
             return@post
         }
         if (existingBooking.status != "PENDING_PAYMENT") {
@@ -252,10 +278,18 @@ fun Route.registerKhaltiPaymentRoutes() {
         }
 
         val lookupPayload = buildJsonObject { put("pidx", pidx) }.toString()
-        val httpResp = khaltiHttp.post("${khaltiBaseUrl()}/epayment/lookup/") {
-            header("Authorization", "Key $secretKey")
-            contentType(ContentType.Application.Json)
-            setBody(lookupPayload)
+        val httpResp = runCatching {
+            khaltiHttp.post("${khaltiBaseUrl()}/epayment/lookup/") {
+                header("Authorization", "Key $secretKey")
+                contentType(ContentType.Application.Json)
+                setBody(lookupPayload)
+            }
+        }.getOrElse {
+            call.respond(
+                HttpStatusCode.ServiceUnavailable,
+                ErrorResponse("KHALTI_UNREACHABLE", "Khalti is taking longer than usual. Please tap Refresh status in a moment."),
+            )
+            return@post
         }
         val rawResp = httpResp.bodyAsText()
         if (!httpResp.status.isSuccess()) {
@@ -277,8 +311,10 @@ fun Route.registerKhaltiPaymentRoutes() {
         val transactionId = obj["transaction_id"]?.jsonPrimitive?.contentOrNull
         val now = System.currentTimeMillis()
 
-        Database.transaction { conn ->
-            val expectedPaisa = conn.prepareStatement(
+        data class VerifyOutcome(val becamePaid: Boolean, val assignedPicker: Boolean)
+
+        val outcome = Database.transaction { conn ->
+            val expectedRow = conn.prepareStatement(
                 "SELECT status, total_npr FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
             ).use { ps ->
                 ps.setString(1, bookingId)
@@ -286,10 +322,13 @@ fun Route.registerKhaltiPaymentRoutes() {
                 ps.executeQuery().use { rs ->
                     if (!rs.next()) null else rs.getString("status") to (rs.getInt("total_npr") * 100)
                 }
-            } ?: return@transaction
+            } ?: return@transaction VerifyOutcome(becamePaid = false, assignedPicker = false)
 
-            if (paymentStatus.equals("Completed", ignoreCase = true) && totalAmount >= expectedPaisa.second) {
-                if (expectedPaisa.first == "PENDING_PAYMENT") {
+            var becamePaid = false
+            var assignedPicker = false
+
+            if (paymentStatus.equals("Completed", ignoreCase = true) && totalAmount >= expectedRow.second) {
+                if (expectedRow.first == "PENDING_PAYMENT") {
                     conn.prepareStatement(
                         "UPDATE bookings SET status = 'PAID', hold_expires_at_ms = NULL, updated_at_ms = ? WHERE id = ?",
                     ).use { ps ->
@@ -297,13 +336,25 @@ fun Route.registerKhaltiPaymentRoutes() {
                         ps.setString(2, bookingId)
                         ps.executeUpdate()
                     }
+                    BookingLifecycleService.recordStatusHistory(
+                        conn = conn,
+                        bookingId = bookingId,
+                        fromStatus = "PENDING_PAYMENT",
+                        toStatus = "PAID",
+                        actorUserId = userId,
+                        note = "Khalti payment completed ($pidx)",
+                        now = now,
+                    )
+                    becamePaid = true
+                    assignedPicker = BookingLifecycleService.autoAssignPicker(conn, bookingId, userId, now)
                 }
                 conn.prepareStatement(
-                    "UPDATE payments SET status = 'COMPLETED', verified_at_ms = ? WHERE booking_id = ? AND pidx = ?",
+                    "UPDATE payments SET status = 'COMPLETED', transaction_id = COALESCE(NULLIF(?, ''), transaction_id), verified_at_ms = ? WHERE booking_id = ? AND pidx = ?",
                 ).use { ps ->
-                    ps.setLong(1, now)
-                    ps.setString(2, bookingId)
-                    ps.setString(3, pidx)
+                    ps.setString(1, transactionId ?: "")
+                    ps.setLong(2, now)
+                    ps.setString(3, bookingId)
+                    ps.setString(4, pidx)
                     ps.executeUpdate()
                 }
             } else if (paymentStatus in setOf("Expired", "User canceled", "Failed", "Refunded")) {
@@ -316,11 +367,15 @@ fun Route.registerKhaltiPaymentRoutes() {
                     ps.executeUpdate()
                 }
             }
+            VerifyOutcome(becamePaid = becamePaid, assignedPicker = assignedPicker)
         }
 
         val updatedBooking = loadBookingDto(bookingId, userId) ?: existingBooking
-        if (existingBooking.status != "PAID" && updatedBooking.status == "PAID") {
+        if (outcome.becamePaid) {
             notifyStatusTransition(userId, bookingId, "PAID")
+        }
+        if (outcome.assignedPicker) {
+            notifyStatusTransition(userId, bookingId, "PICKER_ASSIGNED")
         }
         call.respond(
             KhaltiVerifyResponse(

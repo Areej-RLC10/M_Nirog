@@ -50,6 +50,7 @@ data class PatientProfile(
     val fullName: String = "",
     val dob: String = "",
     val gender: String = "",
+    val email: String = "",
     val addresses: List<SavedAddress> = emptyList(),
     val phone: String = "",
 )

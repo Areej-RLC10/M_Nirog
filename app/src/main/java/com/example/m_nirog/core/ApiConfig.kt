@@ -1,5 +1,7 @@
 package com.example.m_nirog.core
 
+import com.example.m_nirog.BuildConfig
+
 object ApiConfig {
-    const val BASE_URL = "http://localhost:8085"
+    val BASE_URL: String get() = BuildConfig.BASE_URL
 }

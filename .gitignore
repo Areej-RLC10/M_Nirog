@@ -16,3 +16,10 @@ local.properties
 
 *.swp
 .idea/
+.env
+.env.*
+!.env.example
+backend/.env
+uploads/
+backend/uploads/
+.kotlin/

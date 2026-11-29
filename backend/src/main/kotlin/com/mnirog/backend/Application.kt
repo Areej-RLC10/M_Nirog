@@ -37,6 +37,7 @@ import java.util.Base64
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import io.ktor.server.routing.delete
 
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8085
@@ -65,16 +66,45 @@ fun Application.module() {
         jwt("auth-jwt") {
             verifier(JwtService.verifier)
             validate { credential ->
-                if (!credential.payload.subject.isNullOrBlank()) JWTPrincipal(credential.payload) else null
+                val userId = credential.payload.subject?.takeIf { it.isNotBlank() } ?: return@validate null
+                val activeUser = Database.useConnection { conn ->
+                    conn.prepareStatement(
+                        "SELECT phone, full_name, role, is_active, is_owner, city, nmc_number FROM users WHERE id = ?",
+                    ).use { ps ->
+                        ps.setString(1, userId)
+                        ps.executeQuery().use { rs ->
+                            if (!rs.next()) null else {
+                                val role = UserRole.fromString(rs.getString("role")) ?: return@use null
+                                ActiveUser(
+                                    id = userId,
+                                    phone = rs.getString("phone"),
+                                    fullName = rs.getString("full_name"),
+                                    role = role,
+                                    isActive = rs.getBoolean("is_active"),
+                                    isOwner = rs.getBoolean("is_owner"),
+                                    city = rs.getString("city"),
+                                    nmcNumber = rs.getString("nmc_number"),
+                                )
+                            }
+                        }
+                    }
+                } ?: return@validate null
+                if (!activeUser.isActive) return@validate null
+                attributes.put(ActiveUserKey, activeUser)
+                JWTPrincipal(credential.payload)
             }
         }
     }
 
     launch(Dispatchers.IO) {
         while (isActive) {
+            runCatching { BookingLifecycleService.ensureRollingSlotsIfNeeded() }
+                .onFailure { it.printStackTrace() }
             runCatching { expireHeldBookings() }
                 .onFailure { it.printStackTrace() }
             runCatching { autoAdvanceExpiredVerifications() }
+                .onFailure { it.printStackTrace() }
+            runCatching { AuditService.cleanupOldDoorwayPhotos() }
                 .onFailure { it.printStackTrace() }
             delay(30_000L)
         }
@@ -144,15 +174,17 @@ fun Application.module() {
                 call.respond(HttpStatusCode.BadRequest, ErrorResponse("UNSUPPORTED_CITY", "Only Kathmandu (KTM) and Pokhara (PKR) are supported"))
                 return@get
             }
+            val todayNptIso = LocalDate.now(ZoneId.of("Asia/Kathmandu")).toString()
             val list = Database.useConnection { conn ->
                 val sql = if (dateIso.isNullOrBlank()) {
-                    "SELECT id, city, date_iso, label, (capacity - booked_count) AS remaining FROM slots WHERE city = ? ORDER BY date_iso, label"
+                    "SELECT id, city, date_iso, label, (capacity - booked_count) AS remaining FROM slots WHERE city = ? AND date_iso >= ? ORDER BY date_iso, label"
                 } else {
                     "SELECT id, city, date_iso, label, (capacity - booked_count) AS remaining FROM slots WHERE city = ? AND date_iso = ? ORDER BY label"
                 }
                 conn.prepareStatement(sql).use { ps ->
                     ps.setString(1, city)
-                    if (!dateIso.isNullOrBlank()) ps.setString(2, dateIso)
+                    ps.setString(2, if (dateIso.isNullOrBlank()) todayNptIso else dateIso)
+
                     ps.executeQuery().use { rs ->
                         buildList {
                             while (rs.next()) {
@@ -174,6 +206,29 @@ fun Application.module() {
         }
 
         authenticate("auth-jwt") {
+            install(PatientBoundaryPlugin)
+
+            get("/me/session") {
+                val actor = call.activeUser()
+                val consent = Database.useConnection { conn ->
+                    conn.prepareStatement("SELECT consent_version FROM users WHERE id = ?").use { ps ->
+                        ps.setString(1, actor.id)
+                        ps.executeQuery().use { rs -> if (rs.next()) rs.getString("consent_version") else null }
+                    }
+                }
+                call.respond(
+                    SessionInfoResponse(
+                        userId = actor.id,
+                        phone = actor.phone,
+                        fullName = actor.fullName,
+                        role = actor.role.name,
+                        isOwner = actor.isOwner,
+                        city = actor.city,
+                        nmcNumber = actor.nmcNumber,
+                        consentVersion = consent,
+                    ),
+                )
+            }
             post("/auth/consent") {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
                 val req = call.receive<ConsentRequest>()
@@ -205,23 +260,30 @@ fun Application.module() {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
                 val req = call.receive<UpdateProfileRequest>()
                 val name = req.fullName.trim()
+                val email = req.email.trim()
                 if (name.isBlank()) {
                     call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Full name is required."))
                     return@put
                 }
+                if (!BookingLifecycleService.isValidEmailOrBlank(email)) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Enter a valid email address."))
+                    return@put
+                }
                 Database.useConnection { conn ->
                     conn.prepareStatement(
-                        "UPDATE users SET full_name = ?, dob = ?, gender = ? WHERE id = ?",
+                        "UPDATE users SET full_name = ?, email = ?, dob = ?, gender = ? WHERE id = ?",
                     ).use { ps ->
                         ps.setString(1, name)
-                        ps.setString(2, req.dob.trim())
-                        ps.setString(3, req.gender.trim())
-                        ps.setString(4, userId)
+                        ps.setString(2, email)
+                        ps.setString(3, req.dob.trim())
+                        ps.setString(4, req.gender.trim())
+                        ps.setString(5, userId)
                         ps.executeUpdate()
                     }
                 }
                 call.respond(loadProfile(userId)!!)
             }
+
 
             post("/me/addresses") {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
@@ -371,14 +433,41 @@ fun Application.module() {
                     call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "File not found"))
                     return@get
                 }
-                val file = File(row.second)
-                if (!file.exists()) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "File missing on disk"))
+                val rawKey = row.second
+                val file = listOf(File(rawKey), File("..", rawKey), File("backend", rawKey)).firstOrNull { it.isFile }
+                if (file == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Record file is no longer available on the server."))
                     return@get
                 }
                 val contentType = runCatching { ContentType.parse(row.third) }.getOrDefault(ContentType.Application.OctetStream)
                 call.response.header(HttpHeaders.ContentDisposition, "inline; filename=\"${file.name}\"")
                 call.respondBytes(file.readBytes(), contentType)
+            }
+
+            delete("/me/records/{id}") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                val recordId = call.parameters["id"]!!
+                val deletedFileKey = Database.transaction { conn ->
+                    conn.prepareStatement(
+                        "DELETE FROM health_records WHERE id = ? AND user_id = ? RETURNING file_key",
+                    ).use { ps ->
+                        ps.setString(1, recordId)
+                        ps.setString(2, userId)
+                        ps.executeQuery().use { rs ->
+                            if (rs.next()) rs.getString("file_key") else null
+                        }
+                    }
+                }
+                if (deletedFileKey == null) {
+                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Health record not found"))
+                    return@delete
+                }
+                if (deletedFileKey.isNotBlank()) {
+                    listOf(File(deletedFileKey), File("..", deletedFileKey), File("backend", deletedFileKey))
+                        .firstOrNull { it.isFile }
+                        ?.let { f -> runCatching { f.delete() } }
+                }
+                call.respond(mapOf("deleted" to true))
             }
 
             registerReportAndBookingDevRoutes()
@@ -462,6 +551,16 @@ fun Application.module() {
                         ps.executeUpdate()
                     }
 
+                    BookingLifecycleService.recordStatusHistory(
+                        conn = conn,
+                        bookingId = bookingId,
+                        fromStatus = null,
+                        toStatus = "PENDING_PAYMENT",
+                        actorUserId = userId,
+                        note = "Slot held for 15 minutes",
+                        now = now,
+                    )
+
                     BookingDto(
                         id = bookingId,
                         packageId = req.packageId,
@@ -519,27 +618,42 @@ fun Application.module() {
 
                     conn.prepareStatement(
                         """
-                        INSERT INTO payments (id, booking_id, provider, pidx, amount_paisa, status, created_at_ms, verified_at_ms)
-                        VALUES (?, ?, 'DEV_KHALTI', ?, ?, 'COMPLETED', ?, ?)
+                        INSERT INTO payments (id, booking_id, provider, pidx, transaction_id, amount_paisa, status, created_at_ms, verified_at_ms)
+                        VALUES (?, ?, 'DEV_KHALTI', ?, ?, ?, 'COMPLETED', ?, ?)
                         """.trimIndent(),
                     ).use { ps ->
                         ps.setString(1, UUID.randomUUID().toString())
                         ps.setString(2, bookingId)
                         ps.setString(3, "dev_${bookingId.take(8)}")
-                        ps.setInt(4, amountPaisa)
-                        ps.setLong(5, now)
+                        ps.setString(4, "devtx_${bookingId.take(8)}")
+                        ps.setInt(5, amountPaisa)
                         ps.setLong(6, now)
+                        ps.setLong(7, now)
                         ps.executeUpdate()
                     }
-                    1
+                    BookingLifecycleService.recordStatusHistory(
+                        conn = conn,
+                        bookingId = bookingId,
+                        fromStatus = "PENDING_PAYMENT",
+                        toStatus = "PAID",
+                        actorUserId = userId,
+                        note = "Dev payment completed",
+                        now = now,
+                    )
+                    val assigned = BookingLifecycleService.autoAssignPicker(conn, bookingId, userId, now)
+                    if (assigned) 2 else 1
                 }
                 if (updated == 0) {
                     call.respond(HttpStatusCode.Conflict, ErrorResponse("PAYMENT_CONFLICT", "Booking is not awaiting payment"))
                 } else {
                     notifyStatusTransition(userId, bookingId, "PAID")
-                    call.respond(mapOf("status" to "PAID"))
+                    if (updated == 2) {
+                        notifyStatusTransition(userId, bookingId, "PICKER_ASSIGNED")
+                    }
+                    call.respond(mapOf("status" to if (updated == 2) "PICKER_ASSIGNED" else "PAID"))
                 }
             }
+
 
             post("/bookings/{id}/expire") {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
@@ -586,22 +700,214 @@ fun Application.module() {
                 }
             }
 
+            post("/bookings/{id}/reschedule") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                val bookingId = call.parameters["id"]!!
+                val req = call.receive<RescheduleBookingRequest>()
+                val newSlotId = req.slotId.trim()
+                if (newSlotId.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Target slotId is required"))
+                    return@post
+                }
+                val requestedCity = req.city?.trim()?.takeIf { it.isNotEmpty() }?.uppercase(Locale.US)
+                if (requestedCity != null && requestedCity !in setOf("KTM", "PKR")) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("UNSUPPORTED_CITY", "Only KTM and PKR are supported"))
+                    return@post
+                }
+                val now = System.currentTimeMillis()
+                val outcome = Database.transaction { conn ->
+                    val current = conn.prepareStatement(
+                        """
+                        SELECT b.status, b.slot_id, b.city, b.address_line, pk.status AS pickup_status
+                        FROM bookings b
+                        LEFT JOIN pickups pk ON pk.booking_id = b.id
+                        WHERE b.id = ? AND b.user_id = ?
+                        FOR UPDATE OF b
+                        """.trimIndent(),
+                    ).use { ps ->
+                        ps.setString(1, bookingId)
+                        ps.setString(2, userId)
+                        ps.executeQuery().use { rs ->
+                            if (!rs.next()) null else listOf(
+                                rs.getString("status"),
+                                rs.getString("slot_id"),
+                                rs.getString("city"),
+                                rs.getString("address_line"),
+                                rs.getString("pickup_status"),
+                            )
+                        }
+                    } ?: return@transaction "NOT_FOUND"
+
+                    val currentStatus = current[0]!!
+                    val oldSlotId = current[1]!!
+                    val currentCity = current[2]!!
+                    val currentAddress = current[3]!!
+                    val pickupStatus = current[4]
+
+                    if (!BookingLifecycleService.canRescheduleBooking(currentStatus, pickupStatus)) {
+                        return@transaction "RESCHEDULE_NOT_ALLOWED"
+                    }
+
+                    val targetSlot = conn.prepareStatement(
+                        "SELECT id, city, capacity, booked_count FROM slots WHERE id = ? FOR UPDATE",
+                    ).use { ps ->
+                        ps.setString(1, newSlotId)
+                        ps.executeQuery().use { rs ->
+                            if (!rs.next()) null else Triple(
+                                rs.getString("city"),
+                                rs.getInt("capacity"),
+                                rs.getInt("booked_count"),
+                            )
+                        }
+                    } ?: return@transaction "SLOT_NOT_FOUND"
+
+                    val resolvedCity = requestedCity ?: targetSlot.first
+                    if (targetSlot.first != resolvedCity) {
+                        return@transaction "SLOT_CITY_MISMATCH"
+                    }
+                    if (newSlotId != oldSlotId && targetSlot.third >= targetSlot.second) {
+                        return@transaction "SLOT_FULL"
+                    }
+
+                    val resolvedAddress = req.addressLine?.trim()?.takeIf { it.isNotEmpty() } ?: currentAddress
+
+                    if (newSlotId != oldSlotId) {
+                        conn.prepareStatement(
+                            "UPDATE slots SET booked_count = GREATEST(booked_count - 1, 0) WHERE id = ?",
+                        ).use { ps ->
+                            ps.setString(1, oldSlotId)
+                            ps.executeUpdate()
+                        }
+                        conn.prepareStatement(
+                            "UPDATE slots SET booked_count = booked_count + 1 WHERE id = ?",
+                        ).use { ps ->
+                            ps.setString(1, newSlotId)
+                            ps.executeUpdate()
+                        }
+                    }
+
+                    if (currentStatus == "RECOLLECTION_REQUIRED") {
+                        val resetPickupCount = if (pickupStatus != null) {
+                            conn.prepareStatement(
+                                """
+                                UPDATE pickups
+                                SET status = 'ASSIGNED', arrived_at_ms = NULL, sample_barcode = NULL, updated_at_ms = ?
+                                WHERE booking_id = ?
+                                """.trimIndent(),
+                            ).use { ps ->
+                                ps.setLong(1, now)
+                                ps.setString(2, bookingId)
+                                ps.executeUpdate()
+                            }
+                        } else {
+                            0
+                        }
+                        val nextStatus = if (resetPickupCount > 0) "PICKER_ASSIGNED" else "PAID"
+                        conn.prepareStatement(
+                            """
+                            UPDATE bookings
+                            SET slot_id = ?, city = ?, address_line = ?, status = ?, recollection_reason = NULL, updated_at_ms = ?
+                            WHERE id = ?
+                            """.trimIndent(),
+                        ).use { ps ->
+                            ps.setString(1, newSlotId)
+                            ps.setString(2, resolvedCity)
+                            ps.setString(3, resolvedAddress)
+                            ps.setString(4, nextStatus)
+                            ps.setLong(5, now)
+                            ps.setString(6, bookingId)
+                            ps.executeUpdate()
+                        }
+                        BookingLifecycleService.recordStatusHistory(
+                            conn = conn,
+                            bookingId = bookingId,
+                            fromStatus = currentStatus,
+                            toStatus = nextStatus,
+                            actorUserId = userId,
+                            note = "Patient rescheduled recollection to $newSlotId",
+                            now = now,
+                        )
+                        if (nextStatus == "PAID") {
+                            BookingLifecycleService.autoAssignPicker(conn, bookingId, userId, now)
+                        }
+                    } else {
+                        conn.prepareStatement(
+                            """
+                            UPDATE bookings
+                            SET slot_id = ?, city = ?, address_line = ?, updated_at_ms = ?
+                            WHERE id = ?
+                            """.trimIndent(),
+                        ).use { ps ->
+                            ps.setString(1, newSlotId)
+                            ps.setString(2, resolvedCity)
+                            ps.setString(3, resolvedAddress)
+                            ps.setLong(4, now)
+                            ps.setString(5, bookingId)
+                            ps.executeUpdate()
+                        }
+                        BookingLifecycleService.recordStatusHistory(
+                            conn = conn,
+                            bookingId = bookingId,
+                            fromStatus = currentStatus,
+                            toStatus = currentStatus,
+                            actorUserId = userId,
+                            note = "Rescheduled pickup slot to $newSlotId",
+                            now = now,
+                        )
+                    }
+                    "OK"
+                }
+
+                when (outcome) {
+                    "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
+                    "SLOT_NOT_FOUND" -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("SLOT_NOT_FOUND", "Selected time slot does not exist"))
+                    "SLOT_CITY_MISMATCH" -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("SLOT_CITY_MISMATCH", "Selected slot belongs to a different city"))
+                    "SLOT_FULL" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("SLOT_FULL", "Selected slot is no longer available"))
+                    "RESCHEDULE_NOT_ALLOWED" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("RESCHEDULE_NOT_ALLOWED", "Cannot reschedule after sample collector has arrived"))
+                    else -> {
+                        val dto = loadBookingDto(bookingId, userId)
+                        if (dto == null) {
+                            call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
+                        } else {
+                            notifyUser(
+                                userId,
+                                bookingId,
+                                "Pickup rescheduled",
+                                "Your home sample pickup is now set for ${dto.dateLabel} (${dto.slotLabel}).",
+                                "BOOKING",
+                            )
+                            call.respond(dto)
+                        }
+                    }
+                }
+            }
+
             post("/bookings/{id}/cancel") {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
                 val bookingId = call.parameters["id"]!!
                 val now = System.currentTimeMillis()
                 val result = Database.transaction { conn ->
                     val row = conn.prepareStatement(
-                        "SELECT status, slot_id FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
+                        """
+                        SELECT b.status, b.slot_id, pk.status AS pickup_status
+                        FROM bookings b
+                        LEFT JOIN pickups pk ON pk.booking_id = b.id
+                        WHERE b.id = ? AND b.user_id = ?
+                        FOR UPDATE OF b
+                        """.trimIndent(),
                     ).use { ps ->
                         ps.setString(1, bookingId)
                         ps.setString(2, userId)
                         ps.executeQuery().use { rs ->
-                            if (!rs.next()) null else rs.getString("status") to rs.getString("slot_id")
+                            if (!rs.next()) null else Triple(
+                                rs.getString("status"),
+                                rs.getString("slot_id"),
+                                rs.getString("pickup_status"),
+                            )
                         }
                     } ?: return@transaction "NOT_FOUND"
 
-                    if (row.first !in setOf("PENDING_PAYMENT", "PAID")) {
+                    if (!BookingLifecycleService.canCancelBooking(row.first, row.third)) {
                         return@transaction "CANCEL_NOT_ALLOWED"
                     }
 
@@ -612,372 +918,98 @@ fun Application.module() {
                         ps.setString(2, bookingId)
                         ps.executeUpdate()
                     }
+                    if (row.third == "ASSIGNED") {
+                        conn.prepareStatement(
+                            "UPDATE pickups SET status = 'CANCELLED', updated_at_ms = ? WHERE booking_id = ? AND status = 'ASSIGNED'",
+                        ).use { ps ->
+                            ps.setLong(1, now)
+                            ps.setString(2, bookingId)
+                            ps.executeUpdate()
+                        }
+                    }
                     conn.prepareStatement(
                         "UPDATE slots SET booked_count = GREATEST(booked_count - 1, 0) WHERE id = ?",
                     ).use { ps ->
                         ps.setString(1, row.second)
                         ps.executeUpdate()
                     }
-                    "OK"
+
+                    val refundedCount = conn.prepareStatement(
+                        """
+                        UPDATE payments
+                        SET status = 'REFUND_REQUESTED',
+                            refund_reason = 'Cancelled by patient',
+                            refunded_at_ms = ?
+                        WHERE booking_id = ? AND status = 'COMPLETED'
+                        """.trimIndent(),
+                    ).use { ps ->
+                        ps.setLong(1, now)
+                        ps.setString(2, bookingId)
+                        ps.executeUpdate()
+                    }
+
+                    BookingLifecycleService.recordStatusHistory(
+                        conn = conn,
+                        bookingId = bookingId,
+                        fromStatus = row.first,
+                        toStatus = "CANCELLED",
+                        actorUserId = userId,
+                        note = if (refundedCount > 0) "Cancelled by patient; refund requested" else "Cancelled by patient",
+                        now = now,
+                    )
+
+                    if (refundedCount > 0) "OK_REFUND" else "OK"
                 }
 
                 when (result) {
                     "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
-                    "CANCEL_NOT_ALLOWED" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("CANCEL_NOT_ALLOWED", "Cannot cancel after picker assignment"))
+                    "CANCEL_NOT_ALLOWED" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("CANCEL_NOT_ALLOWED", "Cannot cancel after sample pickup has arrived or collected"))
+                    "OK_REFUND" -> {
+                        notifyStatusTransition(
+                            userId,
+                            bookingId,
+                            "CANCELLED",
+                            reason = "Your booking was cancelled and your refund has been initiated.",
+                        )
+                        call.respond(CancelBookingResponse(status = "CANCELLED", refundInitiated = true))
+                    }
                     else -> {
                         notifyStatusTransition(userId, bookingId, "CANCELLED")
-                        call.respond(mapOf("status" to "CANCELLED"))
+                        call.respond(CancelBookingResponse(status = "CANCELLED", refundInitiated = false))
                     }
                 }
             }
 
-            get("/picker/pickups") {
-                val principal = call.principal<JWTPrincipal>()!!
-                val role = principal.getClaim("role", String::class)
-                if (role !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@get
-                }
-                val pickerId = principal.subject!!
-                call.respond(loadPickerPickups(pickerId))
+
+            protectedRoute("/picker", UserRole.PICKER, UserRole.ADMIN) {
+                registerPickerRoutes()
             }
-
-            post("/picker/assign-paid") {
-                val principal = call.principal<JWTPrincipal>()!!
-                val role = principal.getClaim("role", String::class)
-                if (role !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@post
-                }
-                val pickerId = principal.subject!!
-                val now = System.currentTimeMillis()
-                val paidIds = Database.transaction { conn ->
-                    val paidIds = conn.prepareStatement(
-                        """
-                        SELECT b.id FROM bookings b
-                        LEFT JOIN pickups pk ON pk.booking_id = b.id
-                        WHERE b.status = 'PAID' AND pk.id IS NULL
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.executeQuery().use { rs ->
-                            buildList { while (rs.next()) add(rs.getString(1)) }
-                        }
-                    }
-                    paidIds.forEach { bId ->
-                        conn.prepareStatement(
-                            """
-                            INSERT INTO pickups (id, booking_id, picker_id, status, updated_at_ms)
-                            VALUES (?, ?, ?, 'ASSIGNED', ?)
-                            ON CONFLICT (booking_id) DO NOTHING
-                            """.trimIndent(),
-                        ).use { ps ->
-                            ps.setString(1, "pk-${bId.take(8)}")
-                            ps.setString(2, bId)
-                            ps.setString(3, pickerId)
-                            ps.setLong(4, now)
-                            ps.executeUpdate()
-                        }
-                        conn.prepareStatement(
-                            "UPDATE bookings SET status = 'PICKER_ASSIGNED', updated_at_ms = ? WHERE id = ?",
-                        ).use { ps ->
-                            ps.setLong(1, now)
-                            ps.setString(2, bId)
-                            ps.executeUpdate()
-                        }
-                    }
-                    paidIds
-                }
-                paidIds.forEach { bId -> notifyPickupEvent("pk-" + bId.take(8), "PICKER_ASSIGNED") }
-                call.respond(loadPickerPickups(pickerId))
+            protectedRoute("/dispatcher", UserRole.DISPATCHER, UserRole.ADMIN) {
+                registerDispatcherRoutes()
             }
-
-            post("/picker/pickups/{id}/arrive") {
-                val principal = call.principal<JWTPrincipal>()!!
-                if (principal.getClaim("role", String::class) !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@post
-                }
-                val pickerId = principal.subject!!
-                val pickupId = call.parameters["id"]!!
-                val now = System.currentTimeMillis()
-                val ok = Database.transaction { conn ->
-                    conn.prepareStatement(
-                        """
-                        UPDATE pickups
-                        SET status = 'ARRIVED', arrived_at_ms = COALESCE(arrived_at_ms, ?), updated_at_ms = ?
-                        WHERE id = ? AND picker_id = ?
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.setLong(1, now)
-                        ps.setLong(2, now)
-                        ps.setString(3, pickupId)
-                        ps.setString(4, pickerId)
-                        ps.executeUpdate() > 0
-                    }
-                }
-                if (!ok) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Pickup not found"))
-                } else {
-                    val pickupInfo = Database.useConnection { conn ->
-                        conn.prepareStatement(
-                            "SELECT b.user_id, b.id FROM pickups pk JOIN bookings b ON b.id = pk.booking_id WHERE pk.id = ?",
-                        ).use { ps ->
-                            ps.setString(1, pickupId)
-                            ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) to rs.getString(2) else null }
-                        }
-                    }
-                    if (pickupInfo != null) {
-                        notifyUser(
-                            pickupInfo.first,
-                            pickupInfo.second,
-                            "Picker has arrived",
-                            "Your phlebotomist has arrived at your doorway.",
-                            "PICKUP",
-                        )
-                    }
-                    call.respond(loadPickerPickupById(pickupId, pickerId)!!)
-                }
+            protectedRoute("/lab", UserRole.LAB, UserRole.ADMIN) {
+                registerLabRoutes()
             }
-
-            post("/picker/pickups/{id}/dev-complete-wait") {
-                if (!ServerConfig.enableDevRoutes) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("DEV_ROUTES_DISABLED", "Dev routes are disabled"))
-                    return@post
-                }
-                val principal = call.principal<JWTPrincipal>()!!
-                if (principal.getClaim("role", String::class) !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@post
-                }
-                val pickerId = principal.subject!!
-                val pickupId = call.parameters["id"]!!
-                val now = System.currentTimeMillis()
-                val past = now - 16 * 60_000L
-                val ok = Database.transaction { conn ->
-                    conn.prepareStatement(
-                        """
-                        UPDATE pickups
-                        SET status = 'ARRIVED', arrived_at_ms = ?, updated_at_ms = ?
-                        WHERE id = ? AND picker_id = ?
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.setLong(1, past)
-                        ps.setLong(2, now)
-                        ps.setString(3, pickupId)
-                        ps.setString(4, pickerId)
-                        ps.executeUpdate() > 0
-                    }
-                }
-                if (!ok) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Pickup not found"))
-                } else {
-                    call.respond(loadPickerPickupById(pickupId, pickerId)!!)
-                }
+            protectedRoute("/doctor", UserRole.DOCTOR, UserRole.ADMIN) {
+                registerDoctorRoutes()
             }
-
-            post("/picker/pickups/{id}/collect") {
-                val principal = call.principal<JWTPrincipal>()!!
-                if (principal.getClaim("role", String::class) !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@post
-                }
-                val pickerId = principal.subject!!
-                val pickupId = call.parameters["id"]!!
-                val req = call.receive<CollectSampleRequest>()
-                val code = req.sampleCode.trim()
-                if (code.length < 4) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("INVALID_BARCODE", "Scan or enter a valid sample tube barcode."))
-                    return@post
-                }
-                val now = System.currentTimeMillis()
-                val bookingId = Database.transaction { conn ->
-                    val bId = conn.prepareStatement(
-                        """
-                        UPDATE pickups
-                        SET status = 'COLLECTED', sample_barcode = ?, updated_at_ms = ?
-                        WHERE id = ? AND picker_id = ?
-                        RETURNING booking_id
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.setString(1, code)
-                        ps.setLong(2, now)
-                        ps.setString(3, pickupId)
-                        ps.setString(4, pickerId)
-                        ps.executeQuery().use { rs -> if (rs.next()) rs.getString(1) else null }
-                    } ?: return@transaction null
-
-                    conn.prepareStatement(
-                        "UPDATE bookings SET status = 'SAMPLE_COLLECTED', updated_at_ms = ? WHERE id = ?",
-                    ).use { ps ->
-                        ps.setLong(1, now)
-                        ps.setString(2, bId)
-                        ps.executeUpdate()
-                    }
-                    bId
-                }
-                if (bookingId == null) {
-                    call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Pickup not found"))
-                } else {
-                    notifyPickupEvent(pickupId, "SAMPLE_COLLECTED")
-                    call.respond(loadPickerPickupById(pickupId, pickerId)!!)
-                }
-            }
-
-            get("/picker/pickups/{id}/photo") {
-                val principal = call.principal<JWTPrincipal>()!!
-                if (principal.getClaim("role", String::class) !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                } else {
-                    val pickerId = principal.subject!!
-                    val pickupId = call.parameters["id"]!!
-                    val photoPath = Database.useConnection { conn ->
-                        conn.prepareStatement(
-                            "SELECT doorway_photo_key FROM pickups WHERE id = ? AND picker_id = ?",
-                        ).use { ps ->
-                            ps.setString(1, pickupId)
-                            ps.setString(2, pickerId)
-                            ps.executeQuery().use { rs ->
-                                if (rs.next()) rs.getString("doorway_photo_key") else null
-                            }
-                        }
-                    }
-                    val file = photoPath?.takeIf { it.isNotBlank() }?.let { File(it) }
-                    if (file == null || !file.exists()) {
-                        call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "No doorway photo proof found"))
-                    } else {
-                        call.respondBytes(file.readBytes(), ContentType.Image.JPEG)
-                    }
-                }
-            }
-
-            post("/picker/pickups/{id}/no-show") {
-                val principal = call.principal<JWTPrincipal>()!!
-                if (principal.getClaim("role", String::class) !in setOf("PICKER", "ADMIN")) {
-                    call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", "Staff picker access required"))
-                    return@post
-                }
-                val pickerId = principal.subject!!
-                val pickupId = call.parameters["id"]!!
-                val req = call.receive<NoShowRequest>()
-                val now = System.currentTimeMillis()
-                if (req.photoBase64.isBlank()) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("PHOTO_REQUIRED", "Attach doorway photo proof first."))
-                    return@post
-                }
-
-                val outcome = Database.transaction { conn ->
-                    val row = conn.prepareStatement(
-                        "SELECT booking_id, arrived_at_ms FROM pickups WHERE id = ? AND picker_id = ? FOR UPDATE",
-                    ).use { ps ->
-                        ps.setString(1, pickupId)
-                        ps.setString(2, pickerId)
-                        ps.executeQuery().use { rs ->
-                            if (!rs.next()) null else rs.getString("booking_id") to rs.getObject("arrived_at_ms")?.let { (it as Number).toLong() }
-                        }
-                    } ?: return@transaction "NOT_FOUND"
-
-                    val arrivedAt = row.second
-                    if (arrivedAt == null || (now - arrivedAt) < 15 * 60_000L) {
-                        return@transaction "WAIT_REQUIRED"
-                    }
-
-                    val dir = File("uploads/no_show").apply { mkdirs() }
-                    val photoFile = File(dir, "$pickupId.jpg")
-                    photoFile.writeBytes(Base64.getDecoder().decode(req.photoBase64))
-
-                    conn.prepareStatement(
-                        """
-                        UPDATE pickups
-                        SET status = 'NO_SHOW', doorway_photo_key = ?, updated_at_ms = ?
-                        WHERE id = ?
-                        """.trimIndent(),
-                    ).use { ps ->
-                        ps.setString(1, photoFile.path)
-                        ps.setLong(2, now)
-                        ps.setString(3, pickupId)
-                        ps.executeUpdate()
-                    }
-                    conn.prepareStatement(
-                        "UPDATE bookings SET status = 'PATIENT_NO_SHOW', updated_at_ms = ? WHERE id = ?",
-                    ).use { ps ->
-                        ps.setLong(1, now)
-                        ps.setString(2, row.first)
-                        ps.executeUpdate()
-                    }
-                    "OK"
-                }
-
-                when (outcome) {
-                    "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Pickup not found"))
-                    "WAIT_REQUIRED" -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("WAIT_REQUIRED", "You must wait 15 minutes before marking no-show."))
-                    else -> {
-                        notifyPickupEvent(pickupId, "PATIENT_NO_SHOW")
-                        call.respond(loadPickerPickupById(pickupId, pickerId)!!)
-                    }
-                }
+            protectedRoute("/admin", UserRole.ADMIN) {
+                registerAdminRoutes()
             }
         }
     }
 }
-
-private fun loadPickerPickups(pickerId: String): List<PickerPickupDto> {
-    return Database.useConnection { conn ->
-        conn.prepareStatement(
-            """
-            SELECT pk.id, pk.booking_id, pk.status, pk.sample_barcode, pk.arrived_at_ms, pk.doorway_photo_key,
-                   u.full_name AS patient_name, u.phone AS patient_phone,
-                   p.name AS package_name, s.date_iso, s.label AS slot_label,
-                   b.address_line, b.city
-            FROM pickups pk
-            JOIN bookings b ON b.id = pk.booking_id
-            JOIN users u ON u.id = b.user_id
-            JOIN packages p ON p.id = b.package_id
-            JOIN slots s ON s.id = b.slot_id
-            WHERE pk.picker_id = ?
-            ORDER BY pk.updated_at_ms DESC
-            """.trimIndent(),
-        ).use { ps ->
-            ps.setString(1, pickerId)
-            ps.executeQuery().use { rs ->
-                buildList {
-                    while (rs.next()) {
-                        val name = rs.getString("patient_name").ifBlank { rs.getString("patient_phone") }
-                        add(
-                            PickerPickupDto(
-                                id = rs.getString("id"),
-                                bookingId = rs.getString("booking_id"),
-                                patientName = name,
-                                patientPhone = rs.getString("patient_phone"),
-                                packageName = rs.getString("package_name"),
-                                dateLabel = formatDateLabel(rs.getString("date_iso")),
-                                slotLabel = rs.getString("slot_label"),
-                                address = rs.getString("address_line"),
-                                city = rs.getString("city"),
-                                status = rs.getString("status"),
-                                sampleCode = rs.getString("sample_barcode"),
-                                arrivedAtMs = rs.getObject("arrived_at_ms")?.let { (it as Number).toLong() },
-                                hasPhotoProof = !rs.getString("doorway_photo_key").isNullOrBlank(),
-                            ),
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun loadPickerPickupById(pickupId: String, pickerId: String): PickerPickupDto? =
-    loadPickerPickups(pickerId).firstOrNull { it.id == pickupId }
 
 private fun loadProfile(userId: String): ProfileDto? {
     return Database.useConnection { conn ->
         val user = conn.prepareStatement(
-            "SELECT full_name, dob, gender FROM users WHERE id = ?",
+            "SELECT full_name, email, dob, gender FROM users WHERE id = ?",
         ).use { ps ->
             ps.setString(1, userId)
             ps.executeQuery().use { rs ->
-                if (!rs.next()) null else Triple(
+                if (!rs.next()) null else listOf(
                     rs.getString("full_name"),
+                    rs.getString("email"),
                     rs.getString("dob"),
                     rs.getString("gender"),
                 )
@@ -1005,13 +1037,15 @@ private fun loadProfile(userId: String): ProfileDto? {
         }
 
         ProfileDto(
-            fullName = user.first,
-            dob = user.second,
-            gender = user.third,
+            fullName = user[0],
+            email = user[1],
+            dob = user[2],
+            gender = user[3],
             addresses = addresses,
         )
     }
 }
+
 
 private fun expireHeldBookings(): Int {
     val now = System.currentTimeMillis()
@@ -1044,6 +1078,17 @@ private fun expireHeldBookings(): Int {
                 ps.executeBatch()
             }
         }
+            rows.forEach { (bookingId, _, _) ->
+                BookingLifecycleService.recordStatusHistory(
+                    conn = conn,
+                    bookingId = bookingId,
+                    fromStatus = "PENDING_PAYMENT",
+                    toStatus = "EXPIRED",
+                    note = "15-minute payment hold expired",
+                    now = now,
+                )
+            }
+
         rows
     }
     expiredRows.forEach { (bookingId, userId, _) ->
@@ -1052,7 +1097,7 @@ private fun expireHeldBookings(): Int {
     return expiredRows.size
 }
 
-private fun formatDateLabel(dateIso: String): String {
+fun formatDateLabel(dateIso: String): String {
     return runCatching {
         LocalDate.parse(dateIso).format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH))
     }.getOrDefault(dateIso)

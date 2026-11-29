@@ -61,6 +61,7 @@ fun ensureNotificationsTable() {
                     is_read BOOLEAN NOT NULL DEFAULT FALSE,
                     created_at_ms BIGINT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at_ms DESC);
                 """.trimIndent(),
             )
         }
@@ -165,7 +166,12 @@ fun notifyStatusTransition(
         )
         status == "AT_LAB" -> Triple(
             "Sample reached lab",
-            "Your sample is now being processed at the laboratory.",
+            "Your sample has been received at the laboratory.",
+            "LAB",
+        )
+        status == "TESTING" -> Triple(
+            "Lab testing started",
+            "Your sample is currently being tested at the laboratory.",
             "LAB",
         )
         status == "AWAITING_VERIFICATION" -> Triple(
@@ -201,11 +207,6 @@ fun notifyStatusTransition(
         status == "CANCELLED" -> Triple(
             "Booking cancelled",
             reason ?: "Your booking has been cancelled.",
-            "BOOKING_UPDATE",
-        )
-        status == "EXPIRED" -> Triple(
-            "Booking hold expired",
-            reason ?: "Your 15-minute payment hold expired and the time slot was released.",
             "BOOKING_UPDATE",
         )
         status == "EXPIRED" -> Triple(

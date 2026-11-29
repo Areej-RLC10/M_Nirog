@@ -1,11 +1,15 @@
 package com.mnirog.backend
 
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
 import io.ktor.server.auth.jwt.JWTPrincipal
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.Route
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
@@ -25,6 +29,7 @@ private val devTimelineOrder = listOf(
     "PICKER_ASSIGNED",
     "SAMPLE_COLLECTED",
     "AT_LAB",
+    "TESTING",
     "REPORT_UPLOADED",
     "AWAITING_VERIFICATION",
     "DOCTOR_REVIEW",
@@ -42,32 +47,35 @@ fun Route.registerPublicAuthRefreshRoute() {
             return@post
         }
 
-        val auth = Database.useConnection { conn ->
+        val result = Database.useConnection { conn ->
             conn.prepareStatement(
-                "SELECT phone, role, consent_version FROM users WHERE id = ?",
+                "SELECT phone, full_name, role, is_active, is_owner, city, consent_version FROM users WHERE id = ?",
             ).use { ps ->
                 ps.setString(1, userId)
                 ps.executeQuery().use { rs ->
-                    if (!rs.next()) null else {
+                    if (!rs.next()) {
+                        HttpStatusCode.Unauthorized to ErrorResponse("INVALID_REFRESH", "User not found")
+                    } else if (!rs.getBoolean("is_active")) {
+                        HttpStatusCode.Forbidden to ErrorResponse("ACCOUNT_DEACTIVATED", "Your account has been deactivated.")
+                    } else {
                         val phone = rs.getString("phone")
                         val role = rs.getString("role")
-                        AuthResponse(
+                        HttpStatusCode.OK to AuthResponse(
                             accessToken = JwtService.generateAccessToken(userId, phone, role),
                             refreshToken = JwtService.generateRefreshToken(userId),
                             userId = userId,
                             phone = phone,
                             role = role,
                             consentVersion = rs.getString("consent_version"),
+                            fullName = rs.getString("full_name"),
+                            isOwner = rs.getBoolean("is_owner"),
+                            city = rs.getString("city"),
                         )
                     }
                 }
             }
         }
-        if (auth == null) {
-            call.respond(HttpStatusCode.Unauthorized, ErrorResponse("INVALID_REFRESH", "User not found"))
-        } else {
-            call.respond(auth)
-        }
+        call.respond(result.first, result.second)
     }
 }
 
@@ -104,16 +112,18 @@ fun Route.registerReportAndBookingDevRoutes() {
             val pkgName = booking[3] as String
             val dateLabel = formatReportDate(booking[4] as String)
 
-            ensureLabReportRow(
-                conn = conn,
-                bookingId = bookingId,
-                packageId = pkgId,
-                urgent = false,
-                withDoctor = status in setOf("DOCTOR_REVIEW", "COMPLETED"),
-            )
+            if (ServerConfig.enableDevRoutes && status in setOf("REPORT_UPLOADED", "AWAITING_VERIFICATION", "DOCTOR_REVIEW", "COMPLETED")) {
+                ensureLabReportRow(
+                    conn = conn,
+                    bookingId = bookingId,
+                    packageId = pkgId,
+                    urgent = false,
+                    withDoctor = status in setOf("DOCTOR_REVIEW", "COMPLETED"),
+                )
+            }
 
             conn.prepareStatement(
-                "SELECT summary_json, doctor_name, doctor_nmc, doctor_advice, is_urgent FROM lab_reports WHERE booking_id = ?",
+                "SELECT summary_json, doctor_name, doctor_nmc, doctor_advice, is_urgent, pdf_key FROM lab_reports WHERE booking_id = ?",
             ).use { ps ->
                 ps.setString(1, bookingId)
                 ps.executeQuery().use { rs ->
@@ -129,6 +139,7 @@ fun Route.registerReportAndBookingDevRoutes() {
                             doctorNote = rs.getString("doctor_advice").takeIf { it.isNotBlank() },
                             isUrgent = rs.getBoolean("is_urgent"),
                             verificationDeadlineMs = deadline,
+                            hasPdf = !rs.getString("pdf_key").isNullOrBlank(),
                         )
                     }
                 }
@@ -141,20 +152,54 @@ fun Route.registerReportAndBookingDevRoutes() {
         }
     }
 
+    get("/bookings/{id}/report/pdf") {
+        val userId = call.principal<JWTPrincipal>()!!.subject!!
+        val bookingId = call.parameters["id"]!!
+        val pdfKey = Database.useConnection { conn ->
+            conn.prepareStatement(
+                """
+                SELECT lr.pdf_key
+                FROM bookings b
+                JOIN lab_reports lr ON lr.booking_id = b.id
+                WHERE b.id = ? AND b.user_id = ?
+                """.trimIndent(),
+            ).use { ps ->
+                ps.setString(1, bookingId)
+                ps.setString(2, userId)
+                ps.executeQuery().use { rs -> if (rs.next()) rs.getString("pdf_key") else null }
+            }
+        }
+        val file = AuditService.resolvePrivateFile(pdfKey)
+        if (file == null) {
+            call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Lab PDF not available yet."))
+        } else {
+            call.response.header(HttpHeaders.ContentDisposition, "inline; filename=report-${bookingId.take(8)}.pdf")
+            call.respondBytes(file.readBytes(), ContentType.Application.Pdf)
+        }
+    }
+
     post("/bookings/{id}/report/verify") {
         val userId = call.principal<JWTPrincipal>()!!.subject!!
         val bookingId = call.parameters["id"]!!
         val now = System.currentTimeMillis()
-        val ok = Database.transaction { conn ->
-            val pkgId = conn.prepareStatement(
-                "SELECT package_id FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
+        val outcome = Database.transaction { conn ->
+            val row = conn.prepareStatement(
+                "SELECT package_id, status FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
             ).use { ps ->
                 ps.setString(1, bookingId)
                 ps.setString(2, userId)
-                ps.executeQuery().use { rs -> if (rs.next()) rs.getString("package_id") else null }
-            } ?: return@transaction false
+                ps.executeQuery().use { rs ->
+                    if (rs.next()) rs.getString("package_id") to rs.getString("status") else null
+                }
+            } ?: return@transaction "NOT_FOUND"
 
-            ensureLabReportRow(conn, bookingId, pkgId, urgent = false, withDoctor = true)
+            if (!BookingLifecycleService.canTransition(row.second, "DOCTOR_REVIEW", UserRole.PATIENT)) {
+                return@transaction "INVALID_STATE"
+            }
+
+            if (ServerConfig.enableDevRoutes) {
+                ensureLabReportRow(conn, bookingId, row.first, urgent = false, withDoctor = false)
+            }
             conn.prepareStatement(
                 "UPDATE lab_reports SET verified_at_ms = ? WHERE booking_id = ?",
             ).use { ps ->
@@ -169,14 +214,25 @@ fun Route.registerReportAndBookingDevRoutes() {
                 ps.setString(2, bookingId)
                 ps.executeUpdate()
             }
-            true
+            BookingLifecycleService.recordStatusHistory(
+                conn = conn,
+                bookingId = bookingId,
+                fromStatus = row.second,
+                toStatus = "DOCTOR_REVIEW",
+                actorUserId = userId,
+                note = "Patient verified lab values",
+                now = now,
+            )
+            "OK"
         }
-        val dto = if (ok) loadBookingDto(bookingId, userId) else null
-        if (dto == null) {
-            call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
-        } else {
-            notifyStatusTransition(userId, bookingId, dto.status)
-            call.respond(dto)
+        when (outcome) {
+            "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
+            "INVALID_STATE" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("INVALID_STATE", "Report cannot be verified in its current status."))
+            else -> {
+                val dto = loadBookingDto(bookingId, userId)!!
+                notifyStatusTransition(userId, bookingId, dto.status)
+                call.respond(dto)
+            }
         }
     }
 
@@ -190,16 +246,24 @@ fun Route.registerReportAndBookingDevRoutes() {
             return@post
         }
         val now = System.currentTimeMillis()
-        val ok = Database.transaction { conn ->
-            val pkgId = conn.prepareStatement(
-                "SELECT package_id FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
+        val outcome = Database.transaction { conn ->
+            val row = conn.prepareStatement(
+                "SELECT package_id, status FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
             ).use { ps ->
                 ps.setString(1, bookingId)
                 ps.setString(2, userId)
-                ps.executeQuery().use { rs -> if (rs.next()) rs.getString("package_id") else null }
-            } ?: return@transaction false
+                ps.executeQuery().use { rs ->
+                    if (rs.next()) rs.getString("package_id") to rs.getString("status") else null
+                }
+            } ?: return@transaction "NOT_FOUND"
 
-            ensureLabReportRow(conn, bookingId, pkgId, urgent = false, withDoctor = false)
+            if (!BookingLifecycleService.canTransition(row.second, "CORRECTION_REQUIRED", UserRole.PATIENT)) {
+                return@transaction "INVALID_STATE"
+            }
+
+            if (ServerConfig.enableDevRoutes) {
+                ensureLabReportRow(conn, bookingId, row.first, urgent = false, withDoctor = false)
+            }
             val currentValues = conn.prepareStatement(
                 "SELECT summary_json FROM lab_reports WHERE booking_id = ?",
             ).use { ps ->
@@ -231,14 +295,25 @@ fun Route.registerReportAndBookingDevRoutes() {
                 ps.setString(2, bookingId)
                 ps.executeUpdate()
             }
-            true
+            BookingLifecycleService.recordStatusHistory(
+                conn = conn,
+                bookingId = bookingId,
+                fromStatus = row.second,
+                toStatus = "CORRECTION_REQUIRED",
+                actorUserId = userId,
+                note = "Patient flagged value ${req.valueId}: $note",
+                now = now,
+            )
+            "OK"
         }
-        val dto = if (ok) loadBookingDto(bookingId, userId) else null
-        if (dto == null) {
-            call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
-        } else {
-            notifyStatusTransition(userId, bookingId, dto.status, reason = note)
-            call.respond(dto)
+        when (outcome) {
+            "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
+            "INVALID_STATE" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("INVALID_STATE", "Report cannot be flagged in its current status."))
+            else -> {
+                val dto = loadBookingDto(bookingId, userId)!!
+                notifyStatusTransition(userId, bookingId, dto.status, reason = note)
+                call.respond(dto)
+            }
         }
     }
 
@@ -294,13 +369,25 @@ fun loadUserBookings(userId: String): List<BookingDto> {
             """
             SELECT b.*, p.name AS package_name, s.date_iso, s.label AS slot_label,
                    pu.full_name AS picker_name, pu.phone AS picker_phone,
-                   COALESCE(lr.is_urgent, FALSE) AS is_urgent
+                   COALESCE(lr.is_urgent, FALSE) AS is_urgent,
+                   pay.payment_provider, pay.payment_transaction_id, pay.paid_at_ms, pay.payment_status
             FROM bookings b
             JOIN packages p ON p.id = b.package_id
             JOIN slots s ON s.id = b.slot_id
             LEFT JOIN pickups pk ON pk.booking_id = b.id
             LEFT JOIN users pu ON pu.id = pk.picker_id
             LEFT JOIN lab_reports lr ON lr.booking_id = b.id
+            LEFT JOIN LATERAL (
+                SELECT py.provider AS payment_provider,
+                       COALESCE(NULLIF(py.transaction_id, ''), py.pidx) AS payment_transaction_id,
+                       COALESCE(py.verified_at_ms, py.created_at_ms) AS paid_at_ms,
+                       py.status AS payment_status
+                FROM payments py
+                WHERE py.booking_id = b.id
+                  AND py.status IN ('COMPLETED', 'REFUND_REQUESTED', 'REFUNDED')
+                ORDER BY py.created_at_ms DESC
+                LIMIT 1
+            ) pay ON TRUE
             WHERE b.user_id = ?
             ORDER BY b.created_at_ms DESC
             """.trimIndent(),
@@ -323,13 +410,25 @@ fun loadBookingDto(bookingId: String, userId: String): BookingDto? {
             """
             SELECT b.*, p.name AS package_name, s.date_iso, s.label AS slot_label,
                    pu.full_name AS picker_name, pu.phone AS picker_phone,
-                   COALESCE(lr.is_urgent, FALSE) AS is_urgent
+                   COALESCE(lr.is_urgent, FALSE) AS is_urgent,
+                   pay.payment_provider, pay.payment_transaction_id, pay.paid_at_ms, pay.payment_status
             FROM bookings b
             JOIN packages p ON p.id = b.package_id
             JOIN slots s ON s.id = b.slot_id
             LEFT JOIN pickups pk ON pk.booking_id = b.id
             LEFT JOIN users pu ON pu.id = pk.picker_id
             LEFT JOIN lab_reports lr ON lr.booking_id = b.id
+            LEFT JOIN LATERAL (
+                SELECT py.provider AS payment_provider,
+                       COALESCE(NULLIF(py.transaction_id, ''), py.pidx) AS payment_transaction_id,
+                       COALESCE(py.verified_at_ms, py.created_at_ms) AS paid_at_ms,
+                       py.status AS payment_status
+                FROM payments py
+                WHERE py.booking_id = b.id
+                  AND py.status IN ('COMPLETED', 'REFUND_REQUESTED', 'REFUNDED')
+                ORDER BY py.created_at_ms DESC
+                LIMIT 1
+            ) pay ON TRUE
             WHERE b.id = ? AND b.user_id = ?
             """.trimIndent(),
         ).use { ps ->
@@ -364,6 +463,10 @@ private fun mapBookingRow(rs: java.sql.ResultSet): BookingDto {
         recollectionCount = rs.getInt("recollection_count"),
         verificationDeadlineMs = rs.getObject("verification_deadline_ms")?.let { (it as Number).toLong() },
         isUrgent = rs.getBoolean("is_urgent"),
+        paymentProvider = rs.getString("payment_provider")?.takeIf { it.isNotBlank() },
+        paymentTransactionId = rs.getString("payment_transaction_id")?.takeIf { it.isNotBlank() },
+        paidAtMs = rs.getObject("paid_at_ms")?.let { (it as Number).toLong() },
+        paymentStatus = rs.getString("payment_status")?.takeIf { it.isNotBlank() },
     )
 }
 
@@ -377,21 +480,22 @@ private fun applyDevBookingStatus(
     val now = System.currentTimeMillis()
     val updated = Database.transaction { conn ->
         val row = conn.prepareStatement(
-            "SELECT package_id, recollection_count FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
+            "SELECT package_id, status, recollection_count FROM bookings WHERE id = ? AND user_id = ? FOR UPDATE",
         ).use { ps ->
             ps.setString(1, bookingId)
             ps.setString(2, userId)
             ps.executeQuery().use { rs ->
-                if (!rs.next()) null else rs.getString("package_id") to rs.getInt("recollection_count")
+                if (!rs.next()) null else Triple(rs.getString("package_id"), rs.getString("status"), rs.getInt("recollection_count"))
             }
         } ?: return@transaction false
 
         val pkgId = row.first
+        val prevStatus = row.second
         var finalStatus = targetStatus
         var holdExpiresAt: Long? = null
         var verificationDeadline: Long? = null
         var recollectionReason: String? = null
-        var recollectionCount = row.second
+        var recollectionCount = row.third
 
         when (targetStatus) {
             "PENDING_PAYMENT" -> {
@@ -411,9 +515,10 @@ private fun applyDevBookingStatus(
                     recollectionReason = reason?.takeIf { it.isNotBlank() }
                         ?: "Second sample could not be used — full refund started."
                     conn.prepareStatement(
-                        "UPDATE payments SET status = 'REFUNDED' WHERE booking_id = ?",
+                        "UPDATE payments SET status = 'REFUNDED', refunded_at_ms = ? WHERE booking_id = ?",
                     ).use { ps ->
-                        ps.setString(1, bookingId)
+                        ps.setLong(1, now)
+                        ps.setString(2, bookingId)
                         ps.executeUpdate()
                     }
                 } else {
@@ -427,6 +532,7 @@ private fun applyDevBookingStatus(
                 "PICKER_ASSIGNED",
                 "SAMPLE_COLLECTED",
                 "AT_LAB",
+                "TESTING",
                 "REPORT_UPLOADED",
                 "AWAITING_VERIFICATION",
                 "DOCTOR_REVIEW",
@@ -434,7 +540,7 @@ private fun applyDevBookingStatus(
             )
         ) {
             val pickerId = conn.prepareStatement(
-                "SELECT id FROM users WHERE role = 'PICKER' ORDER BY created_at_ms ASC LIMIT 1",
+                "SELECT id FROM users WHERE role = 'PICKER' AND is_active = TRUE ORDER BY created_at_ms ASC LIMIT 1",
             ).use { ps ->
                 ps.executeQuery().use { rs -> if (rs.next()) rs.getString("id") else null }
             }
@@ -476,6 +582,7 @@ private fun applyDevBookingStatus(
             ps.setString(7, bookingId)
             ps.executeUpdate()
         }
+        BookingLifecycleService.recordStatusHistory(conn, bookingId, prevStatus, finalStatus, userId, "Dev status jump", now)
         true
     }
     val dto = if (updated) loadBookingDto(bookingId, userId) else null
@@ -491,7 +598,7 @@ private fun applyDevBookingStatus(
     return dto
 }
 
-private fun ensureLabReportRow(
+fun ensureLabReportRow(
     conn: Connection,
     bookingId: String,
     packageId: String,
@@ -517,8 +624,8 @@ private fun ensureLabReportRow(
     if (existing == null) {
         conn.prepareStatement(
             """
-            INSERT INTO lab_reports (id, booking_id, summary_json, doctor_name, doctor_nmc, doctor_advice, is_urgent, signed_at_ms)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO lab_reports (id, booking_id, summary_json, doctor_name, doctor_nmc, doctor_advice, is_urgent, signed_at_ms, updated_at_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """.trimIndent(),
         ).use { ps ->
             ps.setString(1, UUID.randomUUID().toString())
@@ -529,6 +636,7 @@ private fun ensureLabReportRow(
             ps.setString(6, docAdvice)
             ps.setBoolean(7, urgent)
             if (withDoctor) ps.setLong(8, now) else ps.setNull(8, java.sql.Types.BIGINT)
+            ps.setLong(9, now)
             ps.executeUpdate()
         }
     } else if (urgent || (withDoctor && existing.third.isBlank())) {
@@ -540,7 +648,8 @@ private fun ensureLabReportRow(
                 doctor_nmc = ?,
                 doctor_advice = ?,
                 is_urgent = (is_urgent OR ?),
-                signed_at_ms = COALESCE(signed_at_ms, ?)
+                signed_at_ms = COALESCE(signed_at_ms, ?),
+                updated_at_ms = ?
             WHERE booking_id = ?
             """.trimIndent(),
         ).use { ps ->
@@ -551,13 +660,14 @@ private fun ensureLabReportRow(
             ps.setString(5, docAdvice)
             ps.setBoolean(6, urgent)
             ps.setLong(7, now)
-            ps.setString(8, bookingId)
+            ps.setLong(8, now)
+            ps.setString(9, bookingId)
             ps.executeUpdate()
         }
     }
 }
 
-private fun defaultValuesForPackage(packageId: String, urgent: Boolean): List<LabValueDto> {
+fun defaultValuesForPackage(packageId: String, urgent: Boolean = false): List<LabValueDto> {
     if (urgent) {
         return listOf(
             LabValueDto("1", "Serum Potassium", "6.4", "mmol/L", "3.5", "5.1", "CRITICAL"),
@@ -608,8 +718,9 @@ fun autoAdvanceExpiredVerifications(): Int {
                 }
             }
         }
-        rows.forEach { (bookingId, _, packageId) ->
-            ensureLabReportRow(conn, bookingId, packageId, urgent = false, withDoctor = true)
+        rows.forEach { (bookingId, userId, packageId) ->
+            ensureLabReportRow(conn, bookingId, packageId, urgent = false, withDoctor = false)
+            BookingLifecycleService.recordStatusHistory(conn, bookingId, "AWAITING_VERIFICATION", "DOCTOR_REVIEW", userId, "72h verification SLA auto-advanced", now)
             conn.prepareStatement(
                 "UPDATE lab_reports SET verified_at_ms = COALESCE(verified_at_ms, ?) WHERE booking_id = ?",
             ).use { ps ->

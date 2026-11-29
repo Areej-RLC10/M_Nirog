@@ -1,8 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.google.services)
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use(::load)
+}
+val debugBaseUrl = (providers.gradleProperty("MNIROG_BASE_URL").orNull
+    ?: localProps.getProperty("mnirog.baseUrl")
+    ?: "http://localhost:8085").trim().trimEnd('/')
+val releaseBaseUrl = (providers.gradleProperty("MNIROG_RELEASE_BASE_URL").orNull
+    ?: localProps.getProperty("mnirog.releaseBaseUrl")
+    ?: "https://api.mnirog.com").trim().trimEnd('/')
 
 android {
     namespace = "com.example.m_nirog"
@@ -20,8 +33,29 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "appRole"
+    productFlavors {
+        create("patient") {
+            dimension = "appRole"
+            applicationId = "com.example.m_nirog"
+            resValue("string", "app_name", "M-Nirog")
+            buildConfigField("Boolean", "IS_STAFF_APP", "false")
+        }
+        create("staff") {
+            dimension = "appRole"
+            applicationId = "com.example.m_nirog.staff"
+            versionNameSuffix = "-staff"
+            resValue("string", "app_name", "M-Nirog Staff")
+            buildConfigField("Boolean", "IS_STAFF_APP", "true")
+        }
+    }
+
     buildTypes {
+        debug {
+            buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
+        }
         release {
+            buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -35,6 +69,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
@@ -52,11 +87,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation("androidx.navigation:navigation-compose:2.8.9")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("com.google.mlkit:barcode-scanning:17.3.0")
-    implementation("androidx.camera:camera-core:1.4.2")
-    implementation("androidx.camera:camera-camera2:1.4.2")
-    implementation("androidx.camera:camera-lifecycle:1.4.2")
-    implementation("androidx.camera:camera-view:1.4.2")
+    "staffImplementation"("com.google.mlkit:barcode-scanning:17.3.0")
+    "staffImplementation"("androidx.camera:camera-core:1.4.2")
+    "staffImplementation"("androidx.camera:camera-camera2:1.4.2")
+    "staffImplementation"("androidx.camera:camera-lifecycle:1.4.2")
+    "staffImplementation"("androidx.camera:camera-view:1.4.2")
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
@@ -68,4 +103,11 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+val hasStaffGoogleServices = layout.projectDirectory.file("src/staff/google-services.json").asFile.exists()
+tasks.configureEach {
+    if (name.contains("Staff", ignoreCase = true) && name.endsWith("GoogleServices")) {
+        enabled = hasStaffGoogleServices
+    }
 }

@@ -17,6 +17,7 @@ enum class BookingStatus(val patientLabel: String) {
     PICKER_ASSIGNED("Picker assigned"),
     SAMPLE_COLLECTED("Sample collected"),
     AT_LAB("Sample at lab"),
+    TESTING("Lab testing in progress"),
     RECOLLECTION_REQUIRED("New sample needed"),
     REPORT_UPLOADED("Report ready"),
     AWAITING_VERIFICATION("Please verify your results"),
@@ -33,11 +34,25 @@ enum class BookingStatus(val patientLabel: String) {
     }
 }
 
+val BookingStatus.isPaymentConfirmed: Boolean
+    get() = this == BookingStatus.PAID ||
+        this == BookingStatus.PICKER_ASSIGNED ||
+        this == BookingStatus.SAMPLE_COLLECTED ||
+        this == BookingStatus.AT_LAB ||
+        this == BookingStatus.TESTING ||
+        this == BookingStatus.RECOLLECTION_REQUIRED ||
+        this == BookingStatus.REPORT_UPLOADED ||
+        this == BookingStatus.AWAITING_VERIFICATION ||
+        this == BookingStatus.CORRECTION_REQUIRED ||
+        this == BookingStatus.DOCTOR_REVIEW ||
+        this == BookingStatus.COMPLETED
+
 val TimelineSteps = listOf(
     BookingStatus.PAID,
     BookingStatus.PICKER_ASSIGNED,
     BookingStatus.SAMPLE_COLLECTED,
     BookingStatus.AT_LAB,
+    BookingStatus.TESTING,
     BookingStatus.REPORT_UPLOADED,
     BookingStatus.AWAITING_VERIFICATION,
     BookingStatus.DOCTOR_REVIEW,
@@ -58,6 +73,12 @@ data class Booking(
     val recollectionReason: String? = null,
     val recollectionCount: Int = 0,
     val isUrgent: Boolean = false,
+    val refundInitiated: Boolean = false,
+    val cityCode: String = "KTM",
+    val paymentProvider: String? = null,
+    val paymentTransactionId: String? = null,
+    val paidAtMillis: Long? = null,
+    val paymentStatus: String? = null,
 )
 
 data class BookingRequest(

@@ -1,5 +1,6 @@
 package com.example.m_nirog.core
 
+import com.example.m_nirog.BuildConfig
 import com.example.m_nirog.data.AppError
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
@@ -94,17 +95,17 @@ class ApiClient(
             }
         }
         return try {
-            runCatching { android.util.Log.d("ApiClient", "--> $method $baseUrl$path") }
+            if (BuildConfig.DEBUG) runCatching { android.util.Log.d("ApiClient", "--> $method $baseUrl$path") }
             if (jsonBody != null) {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(jsonBody) }
             }
             val status = conn.responseCode
-            runCatching { android.util.Log.d("ApiClient", "<-- $status $method $baseUrl$path") }
+            if (BuildConfig.DEBUG) runCatching { android.util.Log.d("ApiClient", "<-- $status $method $baseUrl$path") }
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
             val raw = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
             status to raw
         } catch (t: Throwable) {
-            runCatching { android.util.Log.e("ApiClient", "ERR $method $baseUrl$path", t) }
+            if (BuildConfig.DEBUG) runCatching { android.util.Log.e("ApiClient", "ERR $method $baseUrl$path", t) }
             throw t
         } finally {
             conn.disconnect()

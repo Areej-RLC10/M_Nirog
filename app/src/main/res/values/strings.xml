@@ -54,5 +54,4 @@
     <string name="picker_take_photo_proof">Take doorway photo proof</string>
     <string name="picker_photo_attached">Doorway photo proof attached</string>
     <string name="picker_mark_no_show">Mark patient no-show</string>
-    <string name="picker_back_to_patient">Back to patient view</string>
 </resources>

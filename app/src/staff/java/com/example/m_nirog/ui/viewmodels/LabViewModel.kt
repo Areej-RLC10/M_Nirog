@@ -55,7 +55,7 @@ class LabViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 api.post("/lab/bookings/$bookingId/receive", JSONObject().put("barcode", barcode.trim()))
             }.onSuccess {
-                _state.update { it.copy(message = "Sample verified & marked AT LAB.") }
+                _state.update { it.copy(message = "Sample verified and received at lab.") }
                 load()
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
@@ -69,7 +69,7 @@ class LabViewModel(app: Application) : AndroidViewModel(app) {
             runCatching {
                 api.post("/lab/bookings/$bookingId/start-testing", JSONObject())
             }.onSuccess {
-                _state.update { it.copy(message = "Sample moved to TESTING.") }
+                _state.update { it.copy(message = "Sample testing started.") }
                 load()
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }

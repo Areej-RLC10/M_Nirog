@@ -216,6 +216,13 @@ fun DoctorReviewScreen(
 
         InfoCard {
             Text("Medical Advice & Signature", fontWeight = FontWeight.Bold)
+            if (s.session.nmcNumber.isBlank()) {
+                Text(
+                    "No NMC registration is linked to this account. Enter a valid physician name and NMC number to sign off.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NirogTokens.SecondaryText,
+                )
+            }
             OutlinedTextField(
                 value = doctorName,
                 onValueChange = { doctorName = it },

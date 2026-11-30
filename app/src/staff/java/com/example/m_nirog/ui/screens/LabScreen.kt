@@ -98,12 +98,12 @@ fun LabScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             SelectionPill("All (${s.queue.size})", filterTab == 0, { filterTab = 0 })
             SelectionPill("Intake (${s.queue.count { it.status in setOf("SAMPLE_COLLECTED", "AT_LAB") }})", filterTab == 1, { filterTab = 1 })
             SelectionPill("Testing (${s.queue.count { it.status == "TESTING" }})", filterTab == 2, { filterTab = 2 })
-            SelectionPill("Correction (${s.queue.count { it.status == "CORRECTION_REQUIRED" }})", filterTab == 3, { filterTab = 3 })
+            SelectionPill("Rework (${s.queue.count { it.status == "CORRECTION_REQUIRED" }})", filterTab == 3, { filterTab = 3 })
         }
 
         ErrorText(s.error)

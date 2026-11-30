@@ -21,6 +21,8 @@ object Database {
             password = dbPass
             maximumPoolSize = 10
             isAutoCommit = true
+            connectionTestQuery = "SELECT 1"
+            keepaliveTime = 60_000L
         }
         dataSource = HikariDataSource(config)
         createSchema()
@@ -38,10 +40,10 @@ object Database {
                 conn.commit()
                 result
             } catch (t: Throwable) {
-                conn.rollback()
+                runCatching { if (!conn.isClosed) runCatching { if (!conn.isClosed) conn.rollback() } }
                 throw t
             } finally {
-                conn.autoCommit = previous
+                runCatching { if (!conn.isClosed) runCatching { if (!conn.isClosed) conn.autoCommit = previous } }
             }
         }
     }

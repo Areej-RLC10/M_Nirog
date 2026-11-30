@@ -24,16 +24,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.m_nirog.models.DispatcherBooking
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.MetadataPill
-import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SecondaryButton
@@ -97,9 +99,9 @@ fun DispatcherScreen(
         }
 
         InfoCard(containerColor = NirogTokens.HeroMint) {
-            Text("Active Pickers", fontWeight = FontWeight.Bold)
+            Text("Active pickers", fontWeight = FontWeight.Bold)
             if (s.overview.pickers.isEmpty()) {
-                Text("No active pickers found for this filter.", style = MaterialTheme.typography.bodySmall)
+                Text("No active pickers found for this filter.", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
             } else {
                 s.overview.pickers.forEach { p ->
                     SummaryRow("${p.fullName} (${p.city.ifBlank { "All" }})", "${p.activePickups} open")
@@ -118,60 +120,104 @@ fun DispatcherScreen(
                 Text("No bookings in this queue right now.", color = NirogTokens.SecondaryText)
             }
         } else {
+            Text(
+                "${visibleList.size} booking(s) · Pull down to refresh",
+                style = MaterialTheme.typography.bodySmall,
+                color = NirogTokens.SecondaryText,
+            )
             visibleList.forEach { b ->
+                val (statusLabel, pillBg, pillFg) = formatBookingStatus(b.status)
+                val assignedPicker = s.overview.pickers.firstOrNull { it.id == b.pickerId }
+                val cityMismatch = assignedPicker != null &&
+                    assignedPicker.city.isNotBlank() &&
+                    !assignedPicker.city.equals(b.city, ignoreCase = true)
+
                 InfoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(b.patientName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = b.patientName,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
                         MetadataPill(
-                            text = b.status,
-                            containerColor = if (b.status == "PATIENT_NO_SHOW") NirogTokens.UrgentContainer else NirogTokens.MintSurface,
-                            contentColor = if (b.status == "PATIENT_NO_SHOW") NirogTokens.Urgent else NirogTokens.Primary,
+                            text = statusLabel,
+                            containerColor = pillBg,
+                            contentColor = pillFg,
                         )
                     }
                     SummaryRow("Package", b.packageName)
-                    SummaryRow("Slot", "${b.dateLabel} · ${b.slotLabel}")
-                    SummaryRow("City & Address", "${b.city} · ${b.addressLine}")
+                    SummaryRow("Schedule", "${b.dateLabel} · ${b.slotLabel}")
+                    SummaryRow("Address", "${b.addressLine}, ${b.city}")
                     if (!b.pickerName.isNullOrBlank()) {
-                        SummaryRow("Assigned Picker", "${b.pickerName} (${b.pickupStatus ?: ""})")
+                        val pickupLabel = formatPickupStatus(b.pickupStatus)
+                        val pickerValue = if (pickupLabel.isNotBlank()) "${b.pickerName} ($pickupLabel)" else b.pickerName!!
+                        SummaryRow("Assigned picker", pickerValue)
+                    }
+                    if (cityMismatch) {
+                        Text(
+                            "Cross-city assignment: picker is in ${assignedPicker!!.city}, booking is in ${b.city}.",
+                            color = NirogTokens.Warning,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                     if (!b.recollectionReason.isNullOrBlank()) {
                         Text("Note: ${b.recollectionReason}", color = NirogTokens.Warning, style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        SecondaryButton(
-                            text = "Call Patient",
-                            onClick = {
-                                runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${b.patientPhone}"))) }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (b.hasPhotoProof && !b.pickupId.isNullOrBlank()) {
+
+                    if (tab == 2) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             SecondaryButton(
-                                text = "Doorway Photo",
-                                onClick = { vm.openNoShowPhoto(b.pickupId) },
+                                text = "Call",
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${b.patientPhone}"))) }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (b.hasPhotoProof && !b.pickupId.isNullOrBlank()) {
+                                SecondaryButton(
+                                    text = "Doorway photo",
+                                    onClick = { vm.openNoShowPhoto(b.pickupId) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SecondaryButton(
+                                text = "Reassign",
+                                onClick = { assignTarget = b },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PrimaryButton(
+                                text = "Approve recollect",
+                                onClick = { recollectTarget = b },
+                                loading = s.busy,
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                    }
-                    if (tab == 2) {
-                        PrimaryButton(
-                            text = "Approve Free Recollection",
-                            onClick = { recollectTarget = b },
-                            loading = s.busy,
-                        )
-                        SecondaryButton(
-                            text = "Reassign Picker",
-                            onClick = { assignTarget = b },
-                        )
                     } else {
-                        PrimaryButton(
-                            text = if (b.pickerId == null) "Assign Picker" else "Reassign Picker",
-                            onClick = { assignTarget = b },
-                            loading = s.busy,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SecondaryButton(
+                                text = "Call",
+                                onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${b.patientPhone}"))) }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            PrimaryButton(
+                                text = if (b.pickerId == null) "Assign picker" else "Reassign",
+                                onClick = { assignTarget = b },
+                                loading = s.busy,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
@@ -181,20 +227,27 @@ fun DispatcherScreen(
     assignTarget?.let { booking ->
         val isReassign = booking.pickerId != null || booking.status in setOf("PICKER_ASSIGNED", "PATIENT_NO_SHOW")
         val cityPickers = s.overview.pickers.filter { it.city.isBlank() || it.city.equals(booking.city, ignoreCase = true) }
-        var selectedPickerId by remember(booking.bookingId) { mutableStateOf(cityPickers.firstOrNull { it.id != booking.pickerId }?.id ?: cityPickers.firstOrNull()?.id.orEmpty()) }
+        var selectedPickerId by remember(booking.bookingId) {
+            mutableStateOf(
+                cityPickers.firstOrNull { it.id != booking.pickerId }?.id
+                    ?: cityPickers.firstOrNull()?.id.orEmpty()
+            )
+        }
         var reason by remember(booking.bookingId) { mutableStateOf("") }
 
         Dialog(onDismissRequest = { assignTarget = null }) {
-            Surface(shape = RoundedCornerShape(18.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(if (isReassign) "Reassign Picker" else "Assign Picker", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("${booking.patientName} · ${booking.city} (${booking.slotLabel})", style = MaterialTheme.typography.bodySmall)
+                    Text(if (isReassign) "Reassign picker" else "Assign picker", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("${booking.patientName} · ${booking.city} (${booking.slotLabel})", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
                     if (cityPickers.isEmpty()) {
                         Text("No active pickers available in ${booking.city}.", color = NirogTokens.Urgent)
                     } else {
                         cityPickers.forEach { p ->
+                            val isCurrent = p.id == booking.pickerId
+                            val label = if (isCurrent) "${p.fullName} (${p.activePickups} open · Current)" else "${p.fullName} (${p.activePickups} open)"
                             SelectionPill(
-                                label = "${p.fullName} (${p.activePickups} active)",
+                                label = label,
                                 selected = selectedPickerId == p.id,
                                 onClick = { selectedPickerId = p.id },
                                 modifier = Modifier.fillMaxWidth(),
@@ -206,14 +259,18 @@ fun DispatcherScreen(
                             value = reason,
                             onValueChange = { reason = it },
                             label = { Text("Reason for reassignment") },
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
+                    val samePickerBlocked = isReassign &&
+                        booking.status != "PATIENT_NO_SHOW" &&
+                        selectedPickerId == booking.pickerId
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         SecondaryButton("Cancel", { assignTarget = null }, modifier = Modifier.weight(1f))
                         PrimaryButton(
                             text = "Confirm",
-                            enabled = selectedPickerId.isNotBlank() && (!isReassign || reason.isNotBlank()),
+                            enabled = selectedPickerId.isNotBlank() && !samePickerBlocked && (!isReassign || reason.isNotBlank()),
                             onClick = {
                                 vm.assignPicker(booking.bookingId, selectedPickerId, reason.takeIf { isReassign })
                                 assignTarget = null
@@ -230,12 +287,14 @@ fun DispatcherScreen(
         var reason by remember(booking.bookingId) { mutableStateOf("Patient unavailable; complimentary recollection approved") }
         AlertDialog(
             onDismissRequest = { recollectTarget = null },
-            title = { Text("Approve Recollection", fontWeight = FontWeight.Bold) },
+            containerColor = Color.White,
+            title = { Text("Approve recollection", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("Note shown to patient") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -256,10 +315,33 @@ fun DispatcherScreen(
 
     if (s.showPhotoDialog) {
         StaffImageBytesDialog(
-            title = "Doorway Photo Proof",
+            title = "Doorway photo proof",
             bytes = s.photoBytes,
             loading = s.photoLoading,
             onDismiss = vm::closePhotoDialog,
         )
     }
+}
+
+private fun formatBookingStatus(status: String): Triple<String, Color, Color> = when (status) {
+    "PAID" -> Triple("Needs picker", NirogTokens.MarigoldContainer, NirogTokens.Warning)
+    "PICKER_ASSIGNED" -> Triple("Picker assigned", NirogTokens.MintSurface, NirogTokens.Primary)
+    "PICKER_ARRIVED", "AT_ADDRESS" -> Triple("At address", NirogTokens.WarningContainer, NirogTokens.Warning)
+    "SAMPLE_COLLECTED" -> Triple("Sample collected", NirogTokens.SuccessContainer, NirogTokens.Success)
+    "PATIENT_NO_SHOW" -> Triple("Patient no-show", NirogTokens.UrgentContainer, NirogTokens.Urgent)
+    "RECOLLECTION_APPROVED" -> Triple("Recollection approved", NirogTokens.MintSurface, NirogTokens.Primary)
+    else -> Triple(
+        status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+        NirogTokens.MintSurface,
+        NirogTokens.Primary,
+    )
+}
+
+private fun formatPickupStatus(status: String?): String = when (status) {
+    null, "" -> ""
+    "ASSIGNED" -> "Assigned"
+    "ARRIVED" -> "At address"
+    "COLLECTED" -> "Collected"
+    "NO_SHOW" -> "No-show"
+    else -> status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
 }

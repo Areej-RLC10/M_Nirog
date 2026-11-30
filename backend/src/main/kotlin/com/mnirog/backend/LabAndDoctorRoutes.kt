@@ -79,7 +79,7 @@ fun Route.registerLabRoutes() {
                 FROM bookings b
                 LEFT JOIN pickups pk ON pk.booking_id = b.id
                 WHERE b.id = ?
-                FOR UPDATE
+                FOR UPDATE OF b
                 """.trimIndent(),
             ).use { ps ->
                 ps.setString(1, bookingId)

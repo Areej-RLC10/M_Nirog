@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -65,6 +66,7 @@ fun BarcodeScannerDialog(
     }
     var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
+    var scanFeedback by remember { mutableStateOf<String?>(null) }
 
     val imagePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -78,14 +80,14 @@ fun BarcodeScannerDialog(
                         if (value != null && handled.compareAndSet(false, true)) {
                             onScanned(value)
                         } else if (value == null) {
-                            Toast.makeText(context, "No barcode found in that image.", Toast.LENGTH_SHORT).show()
+                            scanFeedback = "No readable barcode found in that image. Try cropping closer or enter manually."
                         }
                     }
                     .addOnFailureListener { e ->
-                        Toast.makeText(context, e.message ?: "Could not scan image.", Toast.LENGTH_SHORT).show()
+                        scanFeedback = e.message ?: "Could not scan image."
                     }
             }.onFailure { e ->
-                Toast.makeText(context, e.message ?: "Could not open image.", Toast.LENGTH_SHORT).show()
+                scanFeedback = e.message ?: "Could not open image."
             }
         }
     }
@@ -107,7 +109,7 @@ fun BarcodeScannerDialog(
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
+            color = Color.White,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -123,7 +125,8 @@ fun BarcodeScannerDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp),
+                        .height(320.dp)
+                        .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     AndroidView(
@@ -178,15 +181,13 @@ fun BarcodeScannerDialog(
                     )
                 }
 
-                if (!cameraError.isNullOrBlank()) {
-                    ErrorText(cameraError)
-                }
+                ErrorText(cameraError ?: scanFeedback)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    TextButton(onClick = { imagePicker.launch(arrayOf("image/*")) }) {
+                    TextButton(onClick = { scanFeedback = null; imagePicker.launch(arrayOf("image/*")) }) {
                         Text("Scan from image")
                     }
                     TextButton(onClick = onDismiss) {

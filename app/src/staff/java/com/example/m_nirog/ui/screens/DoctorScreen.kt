@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
@@ -72,16 +76,32 @@ fun DoctorScreen(
                 Text("No reports waiting for doctor review.", color = NirogTokens.SecondaryText)
             }
         } else {
+            Text(
+                "${s.queue.size} case(s) · Pull down to refresh",
+                style = MaterialTheme.typography.bodySmall,
+                color = NirogTokens.SecondaryText,
+            )
             s.queue.forEach { item ->
                 InfoCard {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(item.patientName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.patientName,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (item.isUrgent) {
-                                MetadataPill("URGENT", NirogTokens.UrgentContainer, NirogTokens.Urgent)
+                                MetadataPill("Urgent", NirogTokens.UrgentContainer, NirogTokens.Urgent)
                             }
                             MetadataPill(
-                                text = if (item.status == "DOCTOR_REVIEW") "Ready to Sign" else "Patient 72h",
+                                text = if (item.status == "DOCTOR_REVIEW") "Ready to sign" else "Patient 72h",
                                 containerColor = if (item.status == "DOCTOR_REVIEW") NirogTokens.SuccessContainer else NirogTokens.WarningContainer,
                                 contentColor = if (item.status == "DOCTOR_REVIEW") NirogTokens.Success else NirogTokens.Warning,
                             )
@@ -91,16 +111,25 @@ fun DoctorScreen(
                     SummaryRow("Date & City", "${item.dateLabel} · ${item.city}")
                     SummaryRow("Biomarkers", "${item.values.size} values (${item.values.count { it.flag != "NORMAL" }} abnormal)")
                     if (item.assignedDoctorId.isNullOrBlank()) {
-                        SecondaryButton(
-                            text = "Claim Case",
-                            onClick = { vm.claim(item.bookingId) },
-                            enabled = !s.busy,
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            SecondaryButton(
+                                text = "Claim case",
+                                onClick = { vm.claim(item.bookingId) },
+                                enabled = !s.busy,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PrimaryButton(
+                                text = "Open review",
+                                onClick = { vm.clearFeedback(); onOpenReview(item.bookingId) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    } else {
+                        PrimaryButton(
+                            text = "Open clinical review",
+                            onClick = { vm.clearFeedback(); onOpenReview(item.bookingId) },
                         )
                     }
-                    PrimaryButton(
-                        text = "Open Clinical Review",
-                        onClick = { vm.clearFeedback(); onOpenReview(item.bookingId) },
-                    )
                 }
             }
         }
@@ -133,7 +162,7 @@ fun DoctorReviewScreen(
             SummaryRow("Patient", item.patientName)
             SummaryRow("Demographics", "${item.patientGender.ifBlank { "N/A" }} · DOB ${item.patientDob.ifBlank { "N/A" }}")
             SummaryRow("Package", item.packageName)
-            SummaryRow("Status", item.status)
+            SummaryRow("Status", formatDoctorStatus(item.status))
         }
 
         if (item.status == "AWAITING_VERIFICATION") {
@@ -174,7 +203,7 @@ fun DoctorReviewScreen(
                             Text("${v.value} ${v.unit}".trim(), fontWeight = FontWeight.Bold)
                             if (v.flag != "NORMAL") {
                                 MetadataPill(
-                                    text = v.flag,
+                                    text = v.flag.lowercase().replaceFirstChar { it.uppercase() },
                                     containerColor = if (v.flag == "CRITICAL") NirogTokens.UrgentContainer else NirogTokens.WarningContainer,
                                     contentColor = if (v.flag == "CRITICAL") NirogTokens.Urgent else NirogTokens.Warning,
                                 )
@@ -192,6 +221,7 @@ fun DoctorReviewScreen(
                 onValueChange = { doctorName = it },
                 label = { Text("Doctor Name") },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -199,6 +229,7 @@ fun DoctorReviewScreen(
                 onValueChange = { nmcNumber = it },
                 label = { Text("NMC Registration Number") },
                 singleLine = true,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
@@ -206,6 +237,7 @@ fun DoctorReviewScreen(
                 onValueChange = { advice = it },
                 label = { Text("Clinical Interpretation & Next Steps") },
                 minLines = 3,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(
@@ -236,12 +268,14 @@ fun DoctorReviewScreen(
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showReturnDialog = false },
+            containerColor = Color.White,
             title = { Text("Return to Lab", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("Correction reason for lab") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -268,4 +302,12 @@ fun DoctorReviewScreen(
             onDismiss = vm::closePdfDialog,
         )
     }
+}
+
+private fun formatDoctorStatus(status: String): String = when (status) {
+    "AWAITING_VERIFICATION" -> "Awaiting patient (72h)"
+    "DOCTOR_REVIEW" -> "Ready for sign-off"
+    "CORRECTION_REQUIRED" -> "Correction requested"
+    "COMPLETED" -> "Completed"
+    else -> status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
 }

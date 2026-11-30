@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -32,8 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.m_nirog.models.LabQueueItem
@@ -115,23 +118,28 @@ fun LabScreen(
                 Text("No samples in this lab queue.", color = NirogTokens.SecondaryText)
             }
         } else {
+            Text(
+                "${visible.size} sample(s) · Pull down to refresh",
+                style = MaterialTheme.typography.bodySmall,
+                color = NirogTokens.SecondaryText,
+            )
             visible.forEach { item ->
+                val (statusLabel, pillBg, pillFg) = formatLabStatus(item.status)
                 InfoCard {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(item.patientName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                        MetadataPill(
-                            text = item.status,
-                            containerColor = when (item.status) {
-                                "CORRECTION_REQUIRED" -> NirogTokens.UrgentContainer
-                                "TESTING" -> NirogTokens.WarningContainer
-                                else -> NirogTokens.MintSurface
-                            },
-                            contentColor = when (item.status) {
-                                "CORRECTION_REQUIRED" -> NirogTokens.Urgent
-                                "TESTING" -> NirogTokens.Warning
-                                else -> NirogTokens.Primary
-                            },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = item.patientName,
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                         )
+                        MetadataPill(text = statusLabel, containerColor = pillBg, contentColor = pillFg)
                     }
                     SummaryRow("Package", item.packageName)
                     SummaryRow("Slot", "${item.city} · ${item.dateLabel} (${item.slotLabel})")
@@ -143,36 +151,44 @@ fun LabScreen(
                             Text("Flagged: ${item.flaggedReason}", color = NirogTokens.UrgentDeep, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    when (item.status) {
-                        "SAMPLE_COLLECTED" -> {
-                            PrimaryButton(
-                                text = "Confirm Barcode & Receive",
+                    if (item.recollectionCount >= 1) {
+                        Text(
+                            "1 prior rejection · next rejection auto-cancels & refunds",
+                            color = NirogTokens.Urgent,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton(
+                            text = if (item.recollectionCount >= 1) "Reject (2nd)" else "Reject",
+                            urgent = true,
+                            onClick = { rejectTarget = item },
+                            modifier = Modifier.weight(1f),
+                        )
+                        when (item.status) {
+                            "SAMPLE_COLLECTED" -> PrimaryButton(
+                                text = "Receive tube",
                                 onClick = {
                                     barcodeText = item.sampleBarcode.orEmpty()
                                     receiveTarget = item
                                 },
                                 loading = s.busy,
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                        "AT_LAB" -> {
-                            PrimaryButton(
-                                text = "Start Lab Testing",
+                            "AT_LAB" -> PrimaryButton(
+                                text = "Start testing",
                                 onClick = { vm.startTesting(item.bookingId) },
                                 loading = s.busy,
+                                modifier = Modifier.weight(1f),
                             )
-                        }
-                        "TESTING", "CORRECTION_REQUIRED" -> {
-                            PrimaryButton(
-                                text = "Enter Results & Upload Report",
+                            "TESTING", "CORRECTION_REQUIRED" -> PrimaryButton(
+                                text = "Enter results",
                                 onClick = { vm.clearFeedback(); onOpenEditor(item.bookingId) },
+                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
-                    SecondaryButton(
-                        text = if (item.recollectionCount >= 1) "Reject Sample (2nd -> Auto-Cancel & Refund)" else "Reject Sample (Request Recollection)",
-                        urgent = true,
-                        onClick = { rejectTarget = item },
-                    )
                 }
             }
         }
@@ -181,6 +197,7 @@ fun LabScreen(
     receiveTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { receiveTarget = null },
+            containerColor = Color.White,
             title = { Text("Verify Sample Tube", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -189,6 +206,7 @@ fun LabScreen(
                         value = barcodeText,
                         onValueChange = { barcodeText = it },
                         label = { Text("Sample Barcode") },
+                        shape = RoundedCornerShape(12.dp),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -223,6 +241,7 @@ fun LabScreen(
         var reason by remember(target.bookingId) { mutableStateOf("Hemolyzed or insufficient sample volume") }
         AlertDialog(
             onDismissRequest = { rejectTarget = null },
+            containerColor = Color.White,
             title = { Text("Reject Sample", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -233,6 +252,7 @@ fun LabScreen(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text("Rejection reason") },
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -298,7 +318,7 @@ fun LabReportEditorScreen(
         InfoCard {
             SummaryRow("Patient", item.patientName)
             SummaryRow("Package", item.packageName)
-            SummaryRow("Status", item.status)
+            SummaryRow("Status", formatLabStatus(item.status).first)
             if (!item.flaggedReason.isNullOrBlank()) {
                 Text("Correction Note: ${item.flaggedReason}", color = NirogTokens.Urgent, fontWeight = FontWeight.SemiBold)
             }
@@ -395,7 +415,7 @@ fun LabReportEditorScreen(
                 Switch(checked = urgent, onCheckedChange = { urgent = it })
             }
             SecondaryButton(
-                text = if (selectedPdfUri == null) "Attach Lab Report PDF" else "PDF Selected (Change)",
+                text = if (selectedPdfUri == null) "Attach Lab Report PDF" else "PDF attached · Tap to change",
                 onClick = { pdfPicker.launch(arrayOf("application/pdf")) },
             )
             if (item.hasPdf) {
@@ -439,4 +459,16 @@ private fun defaultBiomarkersForPackage(tests: List<String>): List<StaffLabValue
             else -> StaffLabValue("v-${idx + 1}", t, "", "", "", "")
         }
     }
+}
+
+private fun formatLabStatus(status: String): Triple<String, Color, Color> = when (status) {
+    "SAMPLE_COLLECTED" -> Triple("Sample collected", NirogTokens.MintSurface, NirogTokens.Primary)
+    "AT_LAB" -> Triple("At lab", NirogTokens.MintSurface, NirogTokens.Primary)
+    "TESTING" -> Triple("Testing", NirogTokens.WarningContainer, NirogTokens.Warning)
+    "CORRECTION_REQUIRED" -> Triple("Correction required", NirogTokens.UrgentContainer, NirogTokens.Urgent)
+    else -> Triple(
+        status.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() },
+        NirogTokens.MintSurface,
+        NirogTokens.Primary,
+    )
 }

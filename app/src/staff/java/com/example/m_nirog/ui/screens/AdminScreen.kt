@@ -25,7 +25,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -77,7 +80,7 @@ fun AdminScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR").forEach { role ->
-                    SelectionPill(role, selected = false, onClick = { onOpenWorkspace(role) })
+                    SelectionPill(formatAdminLabel(role), selected = false, onClick = { onOpenWorkspace(role) })
                 }
             }
         }
@@ -111,7 +114,7 @@ fun AdminScreen(
 
     s.reportPreview?.let { rep ->
         Dialog(onDismissRequest = vm::closeReportPreview) {
-            Surface(shape = RoundedCornerShape(18.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -152,12 +155,22 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
 
     s.users.forEach { u ->
         InfoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(u.fullName.ifBlank { u.phone }, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    u.fullName.ifBlank { u.phone },
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (u.isOwner) MetadataPill("OWNER", NirogTokens.MarigoldContainer, NirogTokens.DeepText)
+                    if (u.isOwner) MetadataPill("Owner", NirogTokens.MarigoldContainer, NirogTokens.DeepText)
                     MetadataPill(
-                        text = if (u.isActive) u.role else "DEACTIVATED",
+                        text = if (u.isActive) formatAdminLabel(u.role) else "Deactivated",
                         containerColor = if (u.isActive) NirogTokens.MintSurface else NirogTokens.UrgentContainer,
                         contentColor = if (u.isActive) NirogTokens.Primary else NirogTokens.Urgent,
                     )
@@ -186,7 +199,7 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         val roles = if (s.session.isOwner) listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR", "ADMIN") else listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR")
 
         Dialog(onDismissRequest = { showCreate = false }) {
-            Surface(shape = RoundedCornerShape(18.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Create Staff User", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(phone, { phone = it }, label = { Text("Phone (+977...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -223,6 +236,7 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { toggleTarget = null },
+            containerColor = Color.White,
             title = { Text(if (target.isActive) "Deactivate ${target.fullName}" else "Reactivate ${target.fullName}", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(reason, { reason = it }, label = { Text("Audit reason") }, modifier = Modifier.fillMaxWidth())
@@ -243,14 +257,25 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
 
     s.bookings.forEach { b ->
         InfoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(b.patientName, fontWeight = FontWeight.Bold)
-                MetadataPill(b.status)
+            val (statusLabel, pillBg, pillFg) = formatAdminBookingStatus(b.status)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    b.patientName,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                MetadataPill(statusLabel, pillBg, pillFg)
             }
             SummaryRow("Package & Total", "${b.packageName} · NPR ${b.totalNpr}")
             SummaryRow("Slot", "${b.city} · ${b.dateLabel} (${b.slotLabel})")
             if (!b.pickerName.isNullOrBlank()) SummaryRow("Picker", b.pickerName)
-            if (!b.paymentStatus.isNullOrBlank()) SummaryRow("Payment", "${b.paymentProvider ?: ""} ${b.paymentStatus}")
+            if (!b.paymentStatus.isNullOrBlank()) SummaryRow("Payment", "${b.paymentProvider ?: ""} ${formatAdminLabel(b.paymentStatus.orEmpty())}".trim())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 SecondaryButton("Audited Report", { reportTarget = b }, modifier = Modifier.weight(1f))
                 SecondaryButton("Reassign", { reassignTarget = b }, modifier = Modifier.weight(1f))
@@ -266,6 +291,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { reportTarget = null },
+            containerColor = Color.White,
             title = { Text("Audited Medical Record Access", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason logged to audit trail") }, modifier = Modifier.fillMaxWidth())
@@ -282,7 +308,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var pickerId by remember(b.id) { mutableStateOf(pickers.firstOrNull()?.id.orEmpty()) }
         var reason by remember(b.id) { mutableStateOf("") }
         Dialog(onDismissRequest = { reassignTarget = null }) {
-            Surface(shape = RoundedCornerShape(18.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Override Reassign Picker", fontWeight = FontWeight.Bold)
                     pickers.forEach { p -> SelectionPill("${p.fullName} (${p.city})", pickerId == p.id, { pickerId = p.id }, modifier = Modifier.fillMaxWidth()) }
@@ -300,6 +326,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { reasonTarget = null },
+            containerColor = Color.White,
             title = { Text(if (action == "REFUND") "Override Cancel & Refund" else "Override Force Recollection", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(reason, { reason = it }, label = { Text("Override reason") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -324,7 +351,7 @@ private fun AdminRefundsTab(s: AdminUiState, vm: AdminViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(r.patientName, fontWeight = FontWeight.Bold)
                 MetadataPill(
-                    text = r.paymentStatus,
+                    text = formatAdminLabel(r.paymentStatus),
                     containerColor = if (r.paymentStatus == "REFUNDED") NirogTokens.SuccessContainer else NirogTokens.WarningContainer,
                     contentColor = if (r.paymentStatus == "REFUNDED") NirogTokens.Success else NirogTokens.Warning,
                 )
@@ -372,7 +399,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         var tests by remember(existing?.id) { mutableStateOf(existing?.includedTests?.joinToString(", ").orEmpty()) }
 
         Dialog(onDismissRequest = { creatingPkg = false; editingPkg = null }) {
-            Surface(shape = RoundedCornerShape(18.dp)) {
+            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (existing == null) "Create Package" else "Edit Package", fontWeight = FontWeight.Bold)
                     if (existing == null) OutlinedTextField(id, { id = it }, label = { Text("Package ID (e.g. p-heart)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -399,6 +426,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         var cap by remember(slot.id) { mutableStateOf(slot.capacity.toString()) }
         AlertDialog(
             onDismissRequest = { editingSlot = null },
+            containerColor = Color.White,
             title = { Text("${slot.city} ${slot.dateIso} ${slot.label}", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(cap, { cap = it.filter(Char::isDigit) }, label = { Text("Capacity (min ${slot.bookedCount})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -423,8 +451,18 @@ private fun AdminAuditTab(s: AdminUiState) {
     }
     s.auditLogs.forEach { log ->
         InfoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(log.action, fontWeight = FontWeight.Bold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    formatAdminLabel(log.action),
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
                 Text(fmt.format(Date(log.createdAtMs)), style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
             }
             SummaryRow("Actor", "${log.actorName ?: "System"} (${log.actorRole})")
@@ -432,4 +470,17 @@ private fun AdminAuditTab(s: AdminUiState) {
             if (log.reason.isNotBlank()) Text("Reason: ${log.reason}", style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+private fun formatAdminLabel(raw: String): String =
+    raw.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+
+private fun formatAdminBookingStatus(status: String): Triple<String, Color, Color> = when (status) {
+    "PAID" -> Triple("Needs picker", NirogTokens.MarigoldContainer, NirogTokens.Warning)
+    "PICKER_ASSIGNED" -> Triple("Picker assigned", NirogTokens.MintSurface, NirogTokens.Primary)
+    "SAMPLE_COLLECTED", "AT_LAB" -> Triple(formatAdminLabel(status), NirogTokens.MintSurface, NirogTokens.Primary)
+    "TESTING", "AWAITING_VERIFICATION" -> Triple(formatAdminLabel(status), NirogTokens.WarningContainer, NirogTokens.Warning)
+    "DOCTOR_REVIEW", "COMPLETED" -> Triple(formatAdminLabel(status), NirogTokens.SuccessContainer, NirogTokens.Success)
+    "PATIENT_NO_SHOW", "CORRECTION_REQUIRED", "CANCELLED" -> Triple(formatAdminLabel(status), NirogTokens.UrgentContainer, NirogTokens.Urgent)
+    else -> Triple(formatAdminLabel(status), NirogTokens.MintSurface, NirogTokens.Primary)
 }

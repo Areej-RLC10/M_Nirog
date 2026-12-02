@@ -58,7 +58,7 @@ fun PackagesScreen(vm: BookingViewModel, onSelect: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(NirogTokens.CardRadius))
                 .background(NirogTokens.HeroMint),
         ) {
             HimalayanRidgeBackdrop(
@@ -117,7 +117,7 @@ fun PackagesScreen(vm: BookingViewModel, onSelect: () -> Unit) {
             if (pkg.isActive) {
                 InfoCard(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(NirogTokens.CardRadius))
                         .clickable {
                             vm.selectPackage(pkg)
                             onSelect()

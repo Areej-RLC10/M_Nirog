@@ -110,7 +110,7 @@ fun MyBookingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(NirogTokens.InputRadius))
                             .background(NirogTokens.HeroMint),
                     ) {
                         HimalayanRidgeBackdrop(
@@ -159,7 +159,7 @@ fun MyBookingsScreen(
                     }
                     InfoCard(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(NirogTokens.CardRadius))
                             .clickable { onOpenBooking(item.id) },
                     ) {
                         Row(
@@ -207,7 +207,7 @@ fun MyBookingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(NirogTokens.InputRadius))
                             .background(NirogTokens.HeroMint),
                     ) {
                         HimalayanRidgeBackdrop(

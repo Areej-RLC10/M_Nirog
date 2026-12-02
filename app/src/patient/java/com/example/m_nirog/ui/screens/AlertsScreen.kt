@@ -104,7 +104,7 @@ fun AlertsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(NirogTokens.InputRadius))
                         .background(NirogTokens.HeroMint),
                 ) {
                     HimalayanRidgeBackdrop(
@@ -177,7 +177,7 @@ private fun AlertRowCard(
     InfoCard(
         containerColor = container,
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(NirogTokens.CardRadius))
             .clickable(onClick = onClick),
     ) {
         Row(

@@ -39,6 +39,7 @@ object NirogTokens {
     val DialogRadius = 18.dp
     val InputRadius = 14.dp
     val BannerRadius = 14.dp
+    val SmallRadius = 12.dp
     val ButtonMinHeight = 50.dp
     val SecondaryButtonMinHeight = 48.dp
     val CardPadding = 16.dp
@@ -120,7 +121,7 @@ private val NirogTypography = Typography(
 )
 
 private val NirogShapes = Shapes(
-    small = RoundedCornerShape(12.dp),
+    small = RoundedCornerShape(NirogTokens.SmallRadius),
     medium = RoundedCornerShape(NirogTokens.DialogRadius),
     large = RoundedCornerShape(NirogTokens.CardRadius),
     extraLarge = RoundedCornerShape(24.dp),

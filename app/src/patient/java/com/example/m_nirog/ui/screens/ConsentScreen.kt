@@ -83,7 +83,7 @@ fun ConsentScreen(vm: AuthViewModel, onAccepted: () -> Unit) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(NirogTokens.SmallRadius))
                     .clickable { agreed = !agreed }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -123,7 +123,7 @@ fun UrgentResultScreen(
                 color = NirogTokens.DeepText,
             )
             Spacer(Modifier.height(10.dp))
-            InfoCard(containerColor = Color.White) {
+            InfoCard(containerColor = NirogTokens.DialogSurface) {
                 Text(
                     text = "A critical value was flagged in your latest lab report. Our care team is also reaching out to you by phone.",
                     style = MaterialTheme.typography.bodyLarge,

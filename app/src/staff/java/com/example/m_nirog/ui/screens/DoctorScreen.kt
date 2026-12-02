@@ -412,14 +412,14 @@ fun DoctorReviewScreen(
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showReturnDialog = false },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("Return to Lab", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("Correction reason for lab") },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(NirogTokens.SmallRadius),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

@@ -192,7 +192,7 @@ fun PickerPickupsScreen(
                 val (badgeBg, badgeFg) = pickerStatusColors(job.status)
                 InfoCard(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(NirogTokens.CardRadius))
                         .clickable {
                             vm.clearFeedback()
                             onOpenPickup(job.id)
@@ -448,7 +448,7 @@ fun PickerPickupDetailScreen(
                     label = { Text(stringResource(R.string.picker_sample_code_label)) },
                     placeholder = { Text("e.g. MNR-482190") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 SecondaryButton(
@@ -586,7 +586,7 @@ fun PickerPickupDetailScreen(
 
     if (showFullPhoto && previewBitmap != null) {
         Dialog(onDismissRequest = { showFullPhoto = false }) {
-            Surface(color = Color.White, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, NirogTokens.CardBorder)) {
+            Surface(color = NirogTokens.DialogSurface, shape = RoundedCornerShape(NirogTokens.DialogRadius), border = BorderStroke(1.dp, NirogTokens.CardBorder)) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -608,7 +608,7 @@ fun PickerPickupDetailScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 480.dp)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(NirogTokens.SmallRadius)),
                     )
                 }
             }
@@ -621,7 +621,7 @@ private fun DoorwayPhotoThumbnail(
     bitmap: ImageBitmap?,
     onOpenFull: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(NirogTokens.SmallRadius)
     if (bitmap == null) {
         Text(
             "Loading photo preview...",

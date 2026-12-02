@@ -60,7 +60,7 @@ fun LoginScreen(vm: AuthViewModel, onLoggedIn: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(NirogTokens.CardRadius))
                 .background(NirogTokens.HeroMint),
         ) {
             HimalayanRidgeBackdrop(
@@ -93,7 +93,7 @@ fun LoginScreen(vm: AuthViewModel, onLoggedIn: () -> Unit) {
             label = { Text(stringResource(R.string.phone_number)) },
             prefix = { Text("+977 ") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -115,7 +115,7 @@ fun LoginScreen(vm: AuthViewModel, onLoggedIn: () -> Unit) {
                 onValueChange = vm::onOtp,
                 label = { Text(stringResource(R.string.otp_code)) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 modifier = Modifier.fillMaxWidth(),
             )

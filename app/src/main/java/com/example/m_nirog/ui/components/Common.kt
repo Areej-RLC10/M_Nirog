@@ -691,7 +691,7 @@ fun EmptyStateCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(NirogTokens.InputRadius))
                 .background(NirogTokens.HeroMint),
         ) {
             HimalayanRidgeBackdrop(

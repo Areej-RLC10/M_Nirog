@@ -40,6 +40,7 @@ import kotlinx.coroutines.Dispatchers
 import io.ktor.server.routing.delete
 
 fun main() {
+    JwtService.validateProductionSecret()
     val port = System.getenv("PORT")?.toIntOrNull() ?: 8085
     embeddedServer(Netty, port = port, host = "0.0.0.0", module = Application::module)
         .start(wait = true)

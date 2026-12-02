@@ -127,7 +127,7 @@ fun SlotAddressScreen(
             onValueChange = vm::setAddress,
             label = { Text("Home pickup address") },
             placeholder = { Text("Street, area, landmark") },
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             modifier = Modifier.fillMaxWidth(),
         )
         ErrorText(s.error, onRetry = { vm.loadDays() })

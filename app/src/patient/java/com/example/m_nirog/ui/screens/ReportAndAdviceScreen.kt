@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,8 @@ import com.example.m_nirog.core.PdfPreviewDialog
 import com.example.m_nirog.core.SecureScreenEffect
 import com.example.m_nirog.models.ResultFlag
 import com.example.m_nirog.ui.components.BiomarkerRangeBar
+import com.example.m_nirog.ui.components.ClinicalSpotIllustration
+import com.example.m_nirog.ui.components.SpotArtKind
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.LoadingSkeletonCard
@@ -59,6 +62,36 @@ fun ReportAndAdviceScreen(
             LoadingSkeletonCard()
             LoadingSkeletonCard()
         } else {
+            InfoCard(containerColor = NirogTokens.HeroMint) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ClinicalSpotIllustration(
+                        kind = SpotArtKind.REPORT_READY,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            report?.packageName ?: "Lab Report",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            listOfNotNull(
+                                report?.dateLabel?.takeIf { it.isNotBlank() },
+                                report?.doctorName?.takeIf { it.isNotBlank() }?.let { "Signed by Dr. $it" },
+                            ).joinToString(" · ").ifBlank { "Clinical summary & biomarker ranges" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NirogTokens.SecondaryText,
+                        )
+                    }
+                }
+            }
             InfoCard {
                 Text("Lab results", style = MaterialTheme.typography.titleSmall)
                 val vals = report?.values.orEmpty()

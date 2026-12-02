@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.m_nirog.ui.design.NirogTokens
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -113,8 +114,8 @@ fun BarcodeScannerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.White,
+            shape = RoundedCornerShape(NirogTokens.DialogRadius),
+            color = NirogTokens.DialogSurface,
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -131,7 +132,7 @@ fun BarcodeScannerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(320.dp)
-                        .clip(RoundedCornerShape(12.dp)),
+                        .clip(RoundedCornerShape(NirogTokens.SmallRadius)),
                     contentAlignment = Alignment.Center,
                 ) {
                     AndroidView(
@@ -183,7 +184,7 @@ fun BarcodeScannerDialog(
                         modifier = Modifier
                             .fillMaxWidth(0.75f)
                             .height(140.dp)
-                            .border(2.dp, Color(0xFF0F766E), RoundedCornerShape(12.dp)),
+                            .border(2.dp, Color(0xFF0F766E), RoundedCornerShape(NirogTokens.SmallRadius)),
                     )
                 }
 

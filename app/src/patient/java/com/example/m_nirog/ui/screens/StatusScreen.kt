@@ -94,10 +94,10 @@ private fun RescheduleChoiceChip(
 ) {
     Surface(
         color = if (selected) NirogTokens.Primary else Color.White,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(NirogTokens.InputRadius),
         border = if (selected) null else BorderStroke(1.dp, NirogTokens.CardBorder),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(NirogTokens.InputRadius))
             .clickable(onClick = onClick),
     ) {
         Row(
@@ -151,14 +151,14 @@ private fun RescheduleSlotChip(
     }
     Surface(
         color = bg,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(NirogTokens.InputRadius),
         border = when {
             !enabled -> BorderStroke(1.dp, Color(0xFFE0E8E6))
             selected -> null
             else -> BorderStroke(1.dp, NirogTokens.CardBorder)
         },
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(NirogTokens.InputRadius))
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         Column(
@@ -473,7 +473,7 @@ fun StatusScreen(
         ModalBottomSheet(
             onDismissRequest = { showReceipt = false },
             sheetState = receiptSheetState,
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             Column(
@@ -573,7 +573,7 @@ fun StatusScreen(
         ModalBottomSheet(
             onDismissRequest = { if (!s.busy) showReschedule = false },
             sheetState = reschSheetState,
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             Column(
@@ -649,7 +649,7 @@ fun StatusScreen(
                     onValueChange = { reschAddress = it },
                     label = { Text("Home pickup address") },
                     singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
                     modifier = Modifier.fillMaxWidth(),
                 )
 

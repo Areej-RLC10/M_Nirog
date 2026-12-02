@@ -278,7 +278,7 @@ fun DispatcherScreen(
         var reason by remember(booking.bookingId) { mutableStateOf("") }
 
         Dialog(onDismissRequest = { assignTarget = null }) {
-            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(if (isReassign) "Reassign picker" else "Assign picker", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text("${booking.patientName} · ${booking.city} (${booking.slotLabel})", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
@@ -301,7 +301,7 @@ fun DispatcherScreen(
                             value = reason,
                             onValueChange = { reason = it },
                             label = { Text("Reason for reassignment") },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(NirogTokens.SmallRadius),
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -329,14 +329,14 @@ fun DispatcherScreen(
         var reason by remember(booking.bookingId) { mutableStateOf("Patient unavailable; complimentary recollection approved") }
         AlertDialog(
             onDismissRequest = { recollectTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("Approve recollection", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("Note shown to patient") },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(NirogTokens.SmallRadius),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

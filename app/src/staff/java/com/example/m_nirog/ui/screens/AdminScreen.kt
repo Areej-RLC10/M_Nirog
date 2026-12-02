@@ -119,7 +119,7 @@ fun AdminScreen(
 
     s.reportPreview?.let { rep ->
         Dialog(onDismissRequest = vm::closeReportPreview) {
-            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(max = 520.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,7 +223,7 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         val roles = if (s.session.isOwner) listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR", "ADMIN") else listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR")
 
         Dialog(onDismissRequest = { showCreate = false }) {
-            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val phoneDigits = phone.filter { it.isDigit() }
                     val phoneValid = (phoneDigits.length == 10 && (phoneDigits.startsWith("98") || phoneDigits.startsWith("97"))) ||
@@ -291,7 +291,7 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { toggleTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text(if (target.isActive) "Deactivate ${target.fullName}" else "Reactivate ${target.fullName}", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(reason, { reason = it }, label = { Text("Audit reason") }, modifier = Modifier.fillMaxWidth())
@@ -366,7 +366,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { reportTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("Audited Medical Record Access", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(reason, { reason = it }, label = { Text("Reason logged to audit trail") }, modifier = Modifier.fillMaxWidth())
@@ -383,7 +383,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var pickerId by remember(b.id) { mutableStateOf(pickers.firstOrNull()?.id.orEmpty()) }
         var reason by remember(b.id) { mutableStateOf("") }
         Dialog(onDismissRequest = { reassignTarget = null }) {
-            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Override Reassign Picker", fontWeight = FontWeight.Bold)
                     pickers.forEach { p -> SelectionPill("${p.fullName} (${p.city})", pickerId == p.id, { pickerId = p.id }, modifier = Modifier.fillMaxWidth()) }
@@ -401,7 +401,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         var reason by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { reasonTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text(if (action == "REFUND") "Override Cancel & Refund" else "Override Force Recollection", fontWeight = FontWeight.Bold) },
             text = { OutlinedTextField(reason, { reason = it }, label = { Text("Override reason") }, modifier = Modifier.fillMaxWidth()) },
             confirmButton = {
@@ -474,7 +474,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         var tests by remember(existing?.id) { mutableStateOf(existing?.includedTests?.joinToString(", ").orEmpty()) }
 
         Dialog(onDismissRequest = { creatingPkg = false; editingPkg = null }) {
-            Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (existing == null) "Create Package" else "Edit Package", fontWeight = FontWeight.Bold)
                     if (existing == null) OutlinedTextField(id, { id = it }, label = { Text("Package ID (e.g. p-heart)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -501,7 +501,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         var cap by remember(slot.id) { mutableStateOf(slot.capacity.toString()) }
         AlertDialog(
             onDismissRequest = { editingSlot = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("${slot.city} ${slot.dateIso} ${slot.label}", fontWeight = FontWeight.Bold) },
             text = {
                 OutlinedTextField(cap, { cap = it.filter(Char::isDigit) }, label = { Text("Capacity (min ${slot.bookedCount})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))

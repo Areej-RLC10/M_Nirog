@@ -6,7 +6,17 @@ import com.auth0.jwt.algorithms.Algorithm
 import java.util.Date
 
 object JwtService {
-    private val secret = ServerConfig.env("JWT_SECRET") ?: "mnirog-dev-secret-change-in-production"
+    private const val DEFAULT_DEV_SECRET = "mnirog-dev-secret-change-in-production"
+    private val secret = ServerConfig.env("JWT_SECRET") ?: DEFAULT_DEV_SECRET
+
+    fun validateProductionSecret(
+        rawSecret: String? = ServerConfig.env("JWT_SECRET"),
+        enableDevRoutes: Boolean = ServerConfig.enableDevRoutes,
+    ) {
+        if (!enableDevRoutes && (rawSecret.isNullOrBlank() || rawSecret == DEFAULT_DEV_SECRET || rawSecret.length < 32)) {
+            throw IllegalStateException("JWT_SECRET must be set (min 32 chars) when ENABLE_DEV_ROUTES is false.")
+        }
+    }
     private const val ISSUER = "mnirog-api"
     private const val AUDIENCE = "mnirog-clients"
     private val algorithm = Algorithm.HMAC256(secret)

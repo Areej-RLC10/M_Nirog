@@ -237,7 +237,7 @@ fun LabScreen(
     receiveTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { receiveTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("Verify Sample Tube", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -246,7 +246,7 @@ fun LabScreen(
                         value = barcodeText,
                         onValueChange = { barcodeText = it },
                         label = { Text("Sample Barcode") },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(NirogTokens.SmallRadius),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -281,7 +281,7 @@ fun LabScreen(
         var reason by remember(target.bookingId) { mutableStateOf("Hemolyzed or insufficient sample volume") }
         AlertDialog(
             onDismissRequest = { rejectTarget = null },
-            containerColor = Color.White,
+            containerColor = NirogTokens.DialogSurface,
             title = { Text("Reject Sample", fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -292,7 +292,7 @@ fun LabScreen(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text("Rejection reason") },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(NirogTokens.SmallRadius),
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }

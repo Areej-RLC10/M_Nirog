@@ -152,7 +152,7 @@ fun ProfileScreen(
             onValueChange = vm::onName,
             label = { Text("Full name") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
@@ -162,7 +162,7 @@ fun ProfileScreen(
             placeholder = { Text("name@example.com") },
             supportingText = { Text("Used for Khalti checkout receipts and report updates.") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth(),
         )
@@ -176,7 +176,7 @@ fun ProfileScreen(
                 label = { Text("Date of birth") },
                 placeholder = { Text("DD/MM/YYYY") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 modifier = Modifier.weight(1.2f),
             )
             OutlinedTextField(
@@ -184,7 +184,7 @@ fun ProfileScreen(
                 onValueChange = vm::onGender,
                 label = { Text("Gender") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -202,7 +202,7 @@ fun ProfileScreen(
         Text("Saved address", style = MaterialTheme.typography.titleSmall)
         InfoCard(
             modifier = Modifier
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(NirogTokens.CardRadius))
                 .clickable {
                     cityInput = savedAddr?.city?.label ?: "Kathmandu"
                     streetInput = savedAddr?.street.orEmpty()
@@ -288,13 +288,13 @@ fun ProfileScreen(
                         onValueChange = { cityInput = it },
                         label = { Text("City (Kathmandu or Pokhara)") },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
                     )
                     OutlinedTextField(
                         value = streetInput,
                         onValueChange = { streetInput = it },
                         label = { Text("Street, area, landmark") },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
                     )
                 }
             },
@@ -358,7 +358,7 @@ private fun SettingsRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(NirogTokens.SmallRadius))
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -607,7 +607,7 @@ fun AddRecordScreen(
             label = { Text("Title") },
             placeholder = { Text("e.g. Blood test") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -625,7 +625,7 @@ fun AddRecordScreen(
             label = { Text("Date") },
             placeholder = { Text("DD / MM / YYYY") },
             singleLine = true,
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(NirogTokens.InputRadius),
             modifier = Modifier.fillMaxWidth(),
         )
         ErrorText(s.error)

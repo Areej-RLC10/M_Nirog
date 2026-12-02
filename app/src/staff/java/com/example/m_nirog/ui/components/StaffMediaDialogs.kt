@@ -59,7 +59,7 @@ fun StaffImageBytesDialog(
     }.value
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(18.dp)) {
+        Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -83,7 +83,7 @@ fun StaffImageBytesDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 460.dp)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(NirogTokens.SmallRadius)),
                     )
                     else -> Text("Image could not be loaded.", color = NirogTokens.SecondaryText)
                 }
@@ -109,7 +109,7 @@ fun StaffPdfViewerDialog(
     }.value
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(18.dp)) {
+        Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius)) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),

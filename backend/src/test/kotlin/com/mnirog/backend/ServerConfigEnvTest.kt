@@ -2,6 +2,7 @@ package com.mnirog.backend
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class ServerConfigEnvTest {
@@ -29,5 +30,20 @@ class ServerConfigEnvTest {
         assertEquals("from-shell", ServerConfig.env("KHALTI_SECRET_KEY", sys, dot))
         assertEquals("tok-dotenv", ServerConfig.env("SPARROW_SMS_TOKEN", sys, dot))
         assertNull(ServerConfig.env("MISSING_KEY", sys, dot))
+    }
+
+    @Test
+    fun `validateProductionSecret enforces strong secret when dev routes disabled`() {
+        assertFailsWith<IllegalStateException> {
+            JwtService.validateProductionSecret(rawSecret = null, enableDevRoutes = false)
+        }
+        assertFailsWith<IllegalStateException> {
+            JwtService.validateProductionSecret(rawSecret = "short-secret", enableDevRoutes = false)
+        }
+        JwtService.validateProductionSecret(
+            rawSecret = "0123456789abcdef0123456789abcdef",
+            enableDevRoutes = false,
+        )
+        JwtService.validateProductionSecret(rawSecret = null, enableDevRoutes = true)
     }
 }

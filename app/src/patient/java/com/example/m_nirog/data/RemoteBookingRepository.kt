@@ -14,6 +14,7 @@ import com.example.m_nirog.models.KhaltiCheckoutSession
 import com.example.m_nirog.models.KhaltiVerifyResult
 import com.example.m_nirog.models.SlotDay
 import com.example.m_nirog.models.TimeSlot
+import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -113,9 +114,13 @@ class RemoteBookingRepository(private val api: ApiClient) : BookingRepository {
     }
 
     override suspend fun getBooking(bookingId: String): Booking {
-        val b = parseBooking(JSONObject(api.get("/bookings/$bookingId")))
-        cachedBookings[b.id] = b
-        return b
+        return try {
+            val b = parseBooking(JSONObject(api.get("/bookings/$bookingId")))
+            cachedBookings[b.id] = b
+            b
+        } catch (e: IOException) {
+            cachedBookings[bookingId] ?: throw e
+        }
     }
 
     override suspend fun getMyBookings(): List<BookingListItem> {

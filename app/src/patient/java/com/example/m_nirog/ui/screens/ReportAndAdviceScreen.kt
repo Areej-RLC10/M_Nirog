@@ -136,6 +136,10 @@ fun ReportAndAdviceScreen(
                     }
                 },
             )
+            SecondaryButton(
+                "Share report PDF",
+                onClick = { PdfHelper.shareReportPdf(context, report) },
+            )
             if (previewUri != null) {
                 SecondaryButton(
                     "Open in external PDF app",

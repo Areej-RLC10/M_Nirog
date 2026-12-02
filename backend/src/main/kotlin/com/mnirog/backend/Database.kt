@@ -40,10 +40,10 @@ object Database {
                 conn.commit()
                 result
             } catch (t: Throwable) {
-                runCatching { if (!conn.isClosed) runCatching { if (!conn.isClosed) conn.rollback() } }
+                runCatching { if (!conn.isClosed) conn.rollback() }
                 throw t
             } finally {
-                runCatching { if (!conn.isClosed) runCatching { if (!conn.isClosed) conn.autoCommit = previous } }
+                runCatching { if (!conn.isClosed) conn.autoCommit = previous }
             }
         }
     }
@@ -222,6 +222,8 @@ object Database {
                     CREATE INDEX IF NOT EXISTS idx_status_history_booking ON booking_status_history (booking_id, created_at_ms ASC);
                     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs (created_at_ms DESC);
                     CREATE INDEX IF NOT EXISTS idx_audit_logs_target ON audit_logs (target_type, target_id);
+                    CREATE INDEX IF NOT EXISTS idx_health_records_user ON health_records (user_id, created_at_ms DESC);
+                    CREATE INDEX IF NOT EXISTS idx_addresses_user ON addresses (user_id, created_at_ms ASC);
                     """.trimIndent(),
                 )
             }

@@ -101,8 +101,13 @@ class RemoteBookingRepositoryTest {
             val cancelled = repo.cancelBooking("b1")
             assertEquals(BookingStatus.CANCELLED, cancelled.status)
             assertTrue(cancelled.refundInitiated)
-        } finally {
+
             server.stop(0)
+            val offlineCached = repo.getBooking("b1")
+            assertEquals(BookingStatus.CANCELLED, offlineCached.status)
+            assertTrue(offlineCached.refundInitiated)
+        } finally {
+            runCatching { server.stop(0) }
         }
     }
 }

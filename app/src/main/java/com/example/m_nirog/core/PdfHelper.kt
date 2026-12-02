@@ -31,11 +31,30 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.example.m_nirog.models.ReportDetail
 import java.io.File
 import java.io.FileOutputStream
 
 object PdfHelper {
+
+    fun shareReportPdf(context: Context, report: ReportDetail?) {
+        val uri = saveSamplePdf(context, report) ?: run {
+            Toast.makeText(context, "Could not prepare report PDF for sharing.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "M-Nirog Lab Report - ${report?.packageName ?: "Checkup"}")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        runCatching {
+            context.startActivity(Intent.createChooser(intent, "Share lab report"))
+        }.onFailure {
+            Toast.makeText(context, "No app available to share PDF.", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     fun openReportPdf(context: Context, report: ReportDetail?): Boolean {
         val url = report?.pdfUrl
@@ -112,7 +131,7 @@ object PdfHelper {
                 FileOutputStream(file).use { out ->
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
                 }
-                Uri.fromFile(file)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }
         } catch (_: Exception) {
             null
@@ -150,7 +169,7 @@ object PdfHelper {
             } else {
                 val file = File(context.cacheDir, fileName)
                 FileOutputStream(file).use { it.write(bytes) }
-                Uri.fromFile(file)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }
         } catch (_: Exception) {
             null
@@ -278,7 +297,7 @@ object PdfHelper {
             } else {
                 val file = File(context.cacheDir, fileName)
                 FileOutputStream(file).use { out -> doc.writeTo(out) }
-                Uri.fromFile(file)
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             }
         } catch (_: Exception) {
             null

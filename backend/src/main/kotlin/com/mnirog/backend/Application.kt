@@ -59,7 +59,12 @@ fun Application.module() {
         }
         exception<Throwable> { call, cause ->
             cause.printStackTrace()
-            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("SERVER_ERROR", cause.message ?: "Unexpected error"))
+            val detail = if (ServerConfig.enableDevRoutes) {
+                cause.message ?: "Unexpected error"
+            } else {
+                "An unexpected server error occurred."
+            }
+            call.respond(HttpStatusCode.InternalServerError, ErrorResponse("SERVER_ERROR", detail))
         }
     }
     install(Authentication) {
@@ -359,15 +364,28 @@ fun Application.module() {
                 val req = call.receive<CreateHealthRecordRequest>()
                 val title = req.title.trim()
                 val date = req.recordDate.trim()
-                if (title.isBlank() || date.isBlank()) {
-                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Title and date are required."))
+                if (title.isBlank() || date.isBlank() || title.length > 200) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Valid title and date are required."))
                     return@post
                 }
                 val recordId = UUID.randomUUID().toString()
                 val now = System.currentTimeMillis()
                 var fileKey = ""
                 if (req.fileBase64.isNotBlank()) {
-                    val bytes = Base64.getDecoder().decode(req.fileBase64)
+                    if (req.fileBase64.length > 14_000_000) {
+                        call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("FILE_TOO_LARGE", "Attachment exceeds 10 MB limit."))
+                        return@post
+                    }
+                    val bytes = try {
+                        Base64.getDecoder().decode(req.fileBase64)
+                    } catch (_: IllegalArgumentException) {
+                        call.respond(HttpStatusCode.BadRequest, ErrorResponse("INVALID_FILE", "Invalid attachment encoding."))
+                        return@post
+                    }
+                    if (bytes.size > 10 * 1024 * 1024) {
+                        call.respond(HttpStatusCode.PayloadTooLarge, ErrorResponse("FILE_TOO_LARGE", "Attachment exceeds 10 MB limit."))
+                        return@post
+                    }
                     val dir = File("uploads/records/$userId").apply { mkdirs() }
                     val ext = when {
                         req.mimeType.contains("pdf", ignoreCase = true) -> "pdf"
@@ -496,6 +514,10 @@ fun Application.module() {
                 val city = req.city.uppercase(Locale.US)
                 if (city !in setOf("KTM", "PKR")) {
                     call.respond(HttpStatusCode.BadRequest, ErrorResponse("UNSUPPORTED_CITY", "Only KTM and PKR are supported"))
+                    return@post
+                }
+                if (req.packageId.isBlank() || req.slotId.isBlank() || req.addressLine.isBlank()) {
+                    call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Package, time slot, and pickup address are required."))
                     return@post
                 }
                 val now = System.currentTimeMillis()

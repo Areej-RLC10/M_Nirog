@@ -84,4 +84,13 @@ object ServerConfig {
 
     val khaltiReturnUrl: String
         get() = env("KHALTI_RETURN_URL") ?: "https://mnirog.example.com/khalti/callback"
+
+    val resendApiKey: String?
+        get() = env("RESEND_API_KEY")
+
+    val resendUrl: String
+        get() = env("RESEND_API_URL") ?: "https://api.resend.com/emails"
+
+    val emailFrom: String
+        get() = env("EMAIL_FROM") ?: "M-Nirog <noreply@mnirog.com>"
 }

@@ -11,6 +11,25 @@ data class ErrorResponse(
 @Serializable
 data class SendOtpRequest(
     val phone: String,
+    val appType: String = "PATIENT",
+)
+
+@Serializable
+data class SendEmailOtpRequest(
+    val email: String,
+)
+
+@Serializable
+data class SendEmailOtpResponse(
+    val sent: Boolean,
+    val email: String,
+    val devOtp: String? = null,
+)
+
+@Serializable
+data class VerifyEmailOtpRequest(
+    val email: String,
+    val code: String,
 )
 
 @Serializable
@@ -147,6 +166,7 @@ data class AddressDto(
 data class ProfileDto(
     val fullName: String,
     val email: String = "",
+    val emailVerified: Boolean = false,
     val dob: String,
     val gender: String,
     val addresses: List<AddressDto>,

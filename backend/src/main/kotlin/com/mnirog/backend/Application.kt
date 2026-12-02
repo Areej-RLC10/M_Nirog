@@ -126,7 +126,7 @@ fun Application.module() {
 
         post("/auth/otp/send") {
             val req = call.receive<SendOtpRequest>()
-            val (status, body) = OtpService.sendOtp(req.phone)
+            val (status, body) = OtpService.sendOtp(req.phone, req.appType)
             call.respond(status, body)
         }
 
@@ -266,7 +266,7 @@ fun Application.module() {
                 val userId = call.principal<JWTPrincipal>()!!.subject!!
                 val req = call.receive<UpdateProfileRequest>()
                 val name = req.fullName.trim()
-                val email = req.email.trim()
+                val email = req.email.trim().lowercase()
                 if (name.isBlank()) {
                     call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Full name is required."))
                     return@put
@@ -276,18 +276,46 @@ fun Application.module() {
                     return@put
                 }
                 Database.useConnection { conn ->
+                    val existing = conn.prepareStatement(
+                        "SELECT email, email_verified FROM users WHERE id = ?",
+                    ).use { ps ->
+                        ps.setString(1, userId)
+                        ps.executeQuery().use { rs ->
+                            if (rs.next()) {
+                                rs.getString("email").trim().lowercase() to rs.getBoolean("email_verified")
+                            } else {
+                                "" to false
+                            }
+                        }
+                    }
+                    val keepVerified = email.isNotBlank() && email == existing.first && existing.second
                     conn.prepareStatement(
-                        "UPDATE users SET full_name = ?, email = ?, dob = ?, gender = ? WHERE id = ?",
+                        "UPDATE users SET full_name = ?, email = ?, email_verified = ?, dob = ?, gender = ? WHERE id = ?",
                     ).use { ps ->
                         ps.setString(1, name)
                         ps.setString(2, email)
-                        ps.setString(3, req.dob.trim())
-                        ps.setString(4, req.gender.trim())
-                        ps.setString(5, userId)
+                        ps.setBoolean(3, keepVerified)
+                        ps.setString(4, req.dob.trim())
+                        ps.setString(5, req.gender.trim())
+                        ps.setString(6, userId)
                         ps.executeUpdate()
                     }
                 }
                 call.respond(loadProfile(userId)!!)
+            }
+
+            post("/me/email/otp/send") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                val req = call.receive<SendEmailOtpRequest>()
+                val (status, body) = EmailOtpService.sendOtp(userId, req.email)
+                call.respond(status, body)
+            }
+
+            post("/me/email/otp/verify") {
+                val userId = call.principal<JWTPrincipal>()!!.subject!!
+                val req = call.receive<VerifyEmailOtpRequest>()
+                val (status, body) = EmailOtpService.verifyOtp(userId, req.email, req.code)
+                call.respond(status, body)
             }
 
 
@@ -1025,19 +1053,29 @@ fun Application.module() {
 
 private fun loadProfile(userId: String): ProfileDto? {
     return Database.useConnection { conn ->
-        val user = conn.prepareStatement(
-            "SELECT full_name, email, dob, gender FROM users WHERE id = ?",
+        var fullName = ""
+        var email = ""
+        var emailVerified = false
+        var dob = ""
+        var gender = ""
+        val found = conn.prepareStatement(
+            "SELECT full_name, email, email_verified, dob, gender FROM users WHERE id = ?",
         ).use { ps ->
             ps.setString(1, userId)
             ps.executeQuery().use { rs ->
-                if (!rs.next()) null else listOf(
-                    rs.getString("full_name"),
-                    rs.getString("email"),
-                    rs.getString("dob"),
-                    rs.getString("gender"),
-                )
+                if (!rs.next()) {
+                    false
+                } else {
+                    fullName = rs.getString("full_name")
+                    email = rs.getString("email")
+                    emailVerified = rs.getBoolean("email_verified")
+                    dob = rs.getString("dob")
+                    gender = rs.getString("gender")
+                    true
+                }
             }
-        } ?: return@useConnection null
+        }
+        if (!found) return@useConnection null
 
         val addresses = conn.prepareStatement(
             "SELECT id, city, street, landmark FROM addresses WHERE user_id = ? ORDER BY created_at_ms ASC",
@@ -1060,10 +1098,11 @@ private fun loadProfile(userId: String): ProfileDto? {
         }
 
         ProfileDto(
-            fullName = user[0],
-            email = user[1],
-            dob = user[2],
-            gender = user[3],
+            fullName = fullName,
+            email = email,
+            emailVerified = emailVerified,
+            dob = dob,
+            gender = gender,
             addresses = addresses,
         )
     }

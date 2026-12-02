@@ -130,4 +130,41 @@ class OtpServiceAndConfigTest {
         assertIs<OtpVerifyEvaluation.Failed>(afterExpiry)
         assertEquals(HttpStatusCode.Unauthorized, afterExpiry.status)
     }
+
+    @Test
+    fun `app type eligibility enforces staff and patient separation`() {
+        assertNull(OtpService.evaluateAppTypeEligibility("PATIENT", null, true))
+        assertNull(OtpService.evaluateAppTypeEligibility("PATIENT", "PATIENT", true))
+        assertEquals(
+            HttpStatusCode.Forbidden,
+            OtpService.evaluateAppTypeEligibility("PATIENT", "DOCTOR", true)?.first,
+        )
+        assertEquals(
+            "STAFF_ACCOUNT",
+            OtpService.evaluateAppTypeEligibility("PATIENT", "DOCTOR", true)?.second?.code,
+        )
+
+        assertNull(OtpService.evaluateAppTypeEligibility("STAFF", "LAB", true))
+        assertEquals(
+            "STAFF_ACCESS_REQUIRED",
+            OtpService.evaluateAppTypeEligibility("STAFF", null, true)?.second?.code,
+        )
+        assertEquals(
+            "STAFF_ACCESS_REQUIRED",
+            OtpService.evaluateAppTypeEligibility("STAFF", "PATIENT", true)?.second?.code,
+        )
+        assertEquals(
+            "ACCOUNT_DEACTIVATED",
+            OtpService.evaluateAppTypeEligibility("STAFF", "LAB", false)?.second?.code,
+        )
+    }
+
+    @Test
+    fun `email otp hashes bind strictly to user email and code`() {
+        val hash = EmailOtpService.hashEmailOtp("u-1", "Areej@Example.com", "654321")
+        assertTrue(EmailOtpService.verifyEmailOtpHash("u-1", " areej@example.com ", "654321", hash))
+        assertFalse(EmailOtpService.verifyEmailOtpHash("u-1", "other@example.com", "654321", hash))
+        assertFalse(EmailOtpService.verifyEmailOtpHash("u-2", "areej@example.com", "654321", hash))
+        assertFalse(EmailOtpService.verifyEmailOtpHash("u-1", "areej@example.com", "000000", hash))
+    }
 }

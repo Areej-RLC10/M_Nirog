@@ -36,6 +36,7 @@ object ProfileValidators {
 
 data class ProfileUiState(
     val profile: PatientProfile = PatientProfile(),
+    val verifiedEmail: String = "",
     val records: List<HealthRecord> = emptyList(),
     val notifications: List<NotificationItem> = emptyList(),
     val unreadNotificationsCount: Int = 0,
@@ -47,6 +48,11 @@ data class ProfileUiState(
     val refreshing: Boolean = false,
     val error: String? = null,
     val statusMessage: String? = null,
+    val emailOtpSent: Boolean = false,
+    val emailOtpCode: String = "",
+    val emailDevOtp: String? = null,
+    val emailOtpBusy: Boolean = false,
+    val emailOtpError: String? = null,
 )
 
 class ProfileViewModel(app: Application) : AndroidViewModel(app) {
@@ -59,7 +65,82 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
     fun onName(v: String) = _state.update { it.copy(profile = it.profile.copy(fullName = v), statusMessage = null) }
     fun onDob(v: String) = _state.update { it.copy(profile = it.profile.copy(dob = v), statusMessage = null) }
     fun onGender(v: String) = _state.update { it.copy(profile = it.profile.copy(gender = v), statusMessage = null) }
-    fun onEmail(v: String) = _state.update { it.copy(profile = it.profile.copy(email = v), statusMessage = null) }
+    fun onEmail(v: String) = _state.update { s ->
+        val matchesVerified = s.verifiedEmail.isNotBlank() && v.trim().equals(s.verifiedEmail, ignoreCase = true)
+        s.copy(
+            profile = s.profile.copy(email = v, emailVerified = matchesVerified),
+            statusMessage = null,
+            emailOtpSent = false,
+            emailOtpCode = "",
+            emailDevOtp = null,
+            emailOtpError = null,
+        )
+    }
+
+    fun onEmailOtpCode(v: String) = _state.update {
+        it.copy(emailOtpCode = v.filter(Char::isDigit).take(6), emailOtpError = null)
+    }
+
+    fun sendEmailOtp() {
+        val email = _state.value.profile.email.trim()
+        if (email.isBlank() || !ProfileValidators.isValidEmailOrBlank(email)) {
+            _state.update { it.copy(emailOtpError = "Enter a valid email address first.") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(emailOtpBusy = true, emailOtpError = null, statusMessage = null) }
+            runCatching {
+                JSONObject(api.post("/me/email/otp/send", JSONObject().put("email", email)))
+            }.onSuccess { res ->
+                val devOtp = res.optString("devOtp").takeIf { it.isNotBlank() }
+                _state.update {
+                    it.copy(
+                        emailOtpBusy = false,
+                        emailOtpSent = true,
+                        emailDevOtp = devOtp,
+                        emailOtpError = null,
+                    )
+                }
+            }.onFailure { e ->
+                _state.update { it.copy(emailOtpBusy = false, emailOtpError = e.friendlyMessage()) }
+            }
+        }
+    }
+
+    fun verifyEmailOtp() {
+        val s = _state.value
+        val email = s.profile.email.trim()
+        if (email.isBlank() || !ProfileValidators.isValidEmailOrBlank(email)) {
+            _state.update { it.copy(emailOtpError = "Enter a valid email address.") }
+            return
+        }
+        if (s.emailOtpCode.length != 6) {
+            _state.update { it.copy(emailOtpError = "Enter the 6-digit verification code.") }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(emailOtpBusy = true, emailOtpError = null, statusMessage = null) }
+            runCatching {
+                val body = JSONObject().put("email", email).put("code", s.emailOtpCode)
+                parseProfile(JSONObject(api.post("/me/email/otp/verify", body)))
+            }.onSuccess { updated ->
+                _state.update {
+                    it.copy(
+                        profile = updated,
+                        verifiedEmail = if (updated.emailVerified) updated.email else "",
+                        emailOtpBusy = false,
+                        emailOtpSent = false,
+                        emailOtpCode = "",
+                        emailDevOtp = null,
+                        emailOtpError = null,
+                        statusMessage = "Email verified",
+                    )
+                }
+            }.onFailure { e ->
+                _state.update { it.copy(emailOtpBusy = false, emailOtpError = e.friendlyMessage()) }
+            }
+        }
+    }
 
     fun load() {
         viewModelScope.launch {
@@ -69,7 +150,15 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                 val rArr = JSONArray(api.get("/me/records"))
                 parseProfile(pJson) to parseRecords(rArr)
             }.onSuccess { (profile, records) ->
-                _state.update { it.copy(profile = profile, records = records, error = null, refreshing = false) }
+                _state.update {
+                    it.copy(
+                        profile = profile,
+                        verifiedEmail = if (profile.emailVerified) profile.email else "",
+                        records = records,
+                        error = null,
+                        refreshing = false,
+                    )
+                }
             }.onFailure { e ->
                 _state.update { it.copy(error = e.friendlyMessage(), refreshing = false) }
             }
@@ -177,7 +266,14 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
                     .put("email", email)
                 parseProfile(JSONObject(api.put("/me/profile", body)))
             }.onSuccess { updated ->
-                _state.update { it.copy(profile = updated, busy = false, statusMessage = "Profile saved") }
+                _state.update {
+                    it.copy(
+                        profile = updated,
+                        verifiedEmail = if (updated.emailVerified) updated.email else "",
+                        busy = false,
+                        statusMessage = "Profile saved",
+                    )
+                }
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
@@ -355,6 +451,7 @@ class ProfileViewModel(app: Application) : AndroidViewModel(app) {
             dob = o.optString("dob", ""),
             gender = o.optString("gender", ""),
             email = o.optString("email", ""),
+            emailVerified = o.optBoolean("emailVerified", false),
             addresses = addresses,
             phone = o.optString("phone", ""),
         )

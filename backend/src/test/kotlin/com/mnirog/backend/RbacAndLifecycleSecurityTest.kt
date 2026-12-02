@@ -146,4 +146,41 @@ class RbacAndLifecycleSecurityTest {
             }
         }
     }
+
+    @Test
+    fun `otp send enforces appType and email otp requires auth and valid email`() = testApplication {
+        application { module() }
+        startApplication()
+
+        val staffOnPatientApp = client.post("/auth/otp/send") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"phone":"+9779800000005","appType":"PATIENT"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, staffOnPatientApp.status)
+        assertTrue(staffOnPatientApp.bodyAsText().contains("STAFF_ACCOUNT"))
+
+        val patientOnStaffApp = client.post("/auth/otp/send") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"phone":"+9779841000001","appType":"STAFF"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, patientOnStaffApp.status)
+        assertTrue(patientOnStaffApp.bodyAsText().contains("STAFF_ACCESS_REQUIRED"))
+
+        val unknownOnStaffApp = client.post("/auth/otp/send") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"phone":"+9779899999999","appType":"STAFF"}""")
+        }
+        assertEquals(HttpStatusCode.Forbidden, unknownOnStaffApp.status)
+
+        assertEquals(HttpStatusCode.Unauthorized, client.post("/me/email/otp/send").status)
+
+        val patientId = findUserIdByPhone("+9779841000001")
+        val patientToken = JwtService.generateAccessToken(patientId, "+9779841000001", "PATIENT")
+        val badEmailResp = client.post("/me/email/otp/send") {
+            header(HttpHeaders.Authorization, "Bearer $patientToken")
+            contentType(ContentType.Application.Json)
+            setBody("""{"email":"not-valid"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, badEmailResp.status)
+    }
 }

@@ -192,10 +192,67 @@ object OtpService {
         }
     }
 
-    suspend fun sendOtp(rawPhone: String): Pair<HttpStatusCode, Any> {
+    fun evaluateAppTypeEligibility(
+        appType: String,
+        existingRole: String?,
+        isActive: Boolean,
+    ): Pair<HttpStatusCode, ErrorResponse>? {
+        val normalizedApp = appType.trim().uppercase().ifBlank { "PATIENT" }
+        if (normalizedApp !in setOf("PATIENT", "STAFF")) {
+            return HttpStatusCode.BadRequest to ErrorResponse("INVALID_APP_TYPE", "Unsupported application type.")
+        }
+        if (existingRole != null && !isActive) {
+            return HttpStatusCode.Forbidden to ErrorResponse(
+                "ACCOUNT_DEACTIVATED",
+                "Your account has been deactivated. Contact an administrator.",
+            )
+        }
+        return when (normalizedApp) {
+            "STAFF" -> {
+                if (existingRole == null || existingRole.uppercase() == "PATIENT") {
+                    HttpStatusCode.Forbidden to ErrorResponse(
+                        "STAFF_ACCESS_REQUIRED",
+                        "This number is not registered as M-Nirog staff. Use the M-Nirog patient app or contact an administrator.",
+                    )
+                } else {
+                    null
+                }
+            }
+
+            else -> {
+                if (existingRole != null && existingRole.uppercase() != "PATIENT") {
+                    HttpStatusCode.Forbidden to ErrorResponse(
+                        "STAFF_ACCOUNT",
+                        "This is a staff account. Please sign in using the M-Nirog Staff app.",
+                    )
+                } else {
+                    null
+                }
+            }
+        }
+    }
+
+    suspend fun sendOtp(rawPhone: String, appType: String = "PATIENT"): Pair<HttpStatusCode, Any> {
         val phone = normalizePhone(rawPhone)
         if (!isValidNepalPhone(phone)) {
             return HttpStatusCode.BadRequest to ErrorResponse("INVALID_PHONE", "Enter a valid 10-digit Nepal mobile number.")
+        }
+        val appEligibilityError = Database.useConnection { conn ->
+            var existingRole: String? = null
+            var isActive = true
+            conn.prepareStatement("SELECT role, is_active FROM users WHERE phone = ?").use { ps ->
+                ps.setString(1, phone)
+                ps.executeQuery().use { rs ->
+                    if (rs.next()) {
+                        existingRole = rs.getString("role")
+                        isActive = rs.getBoolean("is_active")
+                    }
+                }
+            }
+            evaluateAppTypeEligibility(appType, existingRole, isActive)
+        }
+        if (appEligibilityError != null) {
+            return appEligibilityError
         }
         val now = System.currentTimeMillis()
 

@@ -10,7 +10,7 @@
     <string name="phone_number">Phone number</string>
     <string name="send_otp">Send OTP</string>
     <string name="otp_code">OTP code</string>
-    <string name="dev_otp_hint">Dev mode: any 6 digits works.</string>
+    <string name="dev_otp_hint">Enter the 6-digit OTP shown in backend logs.</string>
     <string name="verify_continue">Verify and continue</string>
 
     <string name="consent_title">Your health data</string>

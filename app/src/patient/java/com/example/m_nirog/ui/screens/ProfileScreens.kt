@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.m_nirog.BuildConfig
+import com.example.m_nirog.core.DevConfig
 import com.example.m_nirog.R
 import com.example.m_nirog.core.PdfHelper
 import com.example.m_nirog.core.PdfPreviewDialog
@@ -137,11 +138,30 @@ fun ProfileScreen(
                         )
                     }
                     if (s.profile.email.isNotBlank()) {
-                        Text(
-                            s.profile.email,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NirogTokens.Primary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                s.profile.email,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NirogTokens.Primary,
+                            )
+                            if (s.profile.emailVerified) {
+                                MetadataPill(
+                                    text = "Verified",
+                                    containerColor = NirogTokens.SuccessContainer,
+                                    contentColor = NirogTokens.Success,
+                                    icon = NirogIcons.CheckCircle,
+                                )
+                            } else {
+                                MetadataPill(
+                                    text = "Unverified",
+                                    containerColor = NirogTokens.WarningContainer,
+                                    contentColor = NirogTokens.Warning,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -160,12 +180,67 @@ fun ProfileScreen(
             onValueChange = vm::onEmail,
             label = { Text("Email (optional)") },
             placeholder = { Text("name@example.com") },
-            supportingText = { Text("Used for Khalti checkout receipts and report updates.") },
+            supportingText = {
+                Text(
+                    if (s.profile.emailVerified && s.profile.email.isNotBlank()) {
+                        "Verified email for Khalti receipts and report updates."
+                    } else {
+                        "Used for Khalti checkout receipts and report updates."
+                    },
+                )
+            },
             singleLine = true,
             shape = RoundedCornerShape(NirogTokens.InputRadius),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
             modifier = Modifier.fillMaxWidth(),
         )
+        if (s.profile.email.isNotBlank() && !s.profile.emailVerified) {
+            InfoCard(containerColor = NirogTokens.HeroMint) {
+                if (!s.emailOtpSent) {
+                    Text(
+                        "Verify your email to confirm receipt and report notifications.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NirogTokens.SecondaryText,
+                    )
+                    ErrorText(s.emailOtpError)
+                    SecondaryButton(
+                        text = if (s.emailOtpBusy) "Sending code..." else "Verify email address",
+                        onClick = vm::sendEmailOtp,
+                        enabled = !s.emailOtpBusy && !s.busy,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = s.emailOtpCode,
+                        onValueChange = vm::onEmailOtpCode,
+                        label = { Text("Email verification code") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (DevConfig.ENABLED && !s.emailDevOtp.isNullOrBlank()) {
+                        Text(
+                            "Dev email OTP: ${s.emailDevOtp}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NirogTokens.Primary,
+                        )
+                    }
+                    ErrorText(s.emailOtpError)
+                    PrimaryButton(
+                        text = "Confirm email code",
+                        onClick = vm::verifyEmailOtp,
+                        enabled = !s.emailOtpBusy,
+                        loading = s.emailOtpBusy,
+                    )
+                    TextButton(
+                        onClick = vm::sendEmailOtp,
+                        enabled = !s.emailOtpBusy,
+                    ) {
+                        Text("Resend email code")
+                    }
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),

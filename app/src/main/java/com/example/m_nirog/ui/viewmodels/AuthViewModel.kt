@@ -65,7 +65,11 @@ class AuthViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             runCatching {
-                val res = api.post("/auth/otp/send", JSONObject().put("phone", phone))
+                val appType = if (BuildConfig.IS_STAFF_APP) "STAFF" else "PATIENT"
+                val res = api.post(
+                    "/auth/otp/send",
+                    JSONObject().put("phone", phone).put("appType", appType),
+                )
                 JSONObject(res)
             }.onSuccess { json ->
                 val devOtp = json.optString("devOtp").takeIf { it.isNotBlank() }

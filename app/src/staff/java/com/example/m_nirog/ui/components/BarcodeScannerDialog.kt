@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -54,6 +56,7 @@ fun BarcodeScannerDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val handled = remember { AtomicBoolean(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -78,8 +81,10 @@ fun BarcodeScannerDialog(
                     .addOnSuccessListener { barcodes ->
                         val value = barcodes.firstNotNullOfOrNull { it.rawValue?.trim()?.takeIf(String::isNotEmpty) }
                         if (value != null && handled.compareAndSet(false, true)) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             onScanned(value)
                         } else if (value == null) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             scanFeedback = "No readable barcode found in that image. Try cropping closer or enter manually."
                         }
                     }
@@ -154,6 +159,7 @@ fun BarcodeScannerDialog(
                                             handled = handled,
                                             onFound = { value ->
                                                 ContextCompat.getMainExecutor(ctx).execute {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                     onScanned(value)
                                                 }
                                             },

@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,11 +34,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.m_nirog.models.DispatcherBooking
+import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
+import com.example.m_nirog.ui.components.SuccessBanner
 import com.example.m_nirog.ui.components.MetadataPill
+import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
+import com.example.m_nirog.ui.components.SearchFilterBar
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.SelectionPill
 import com.example.m_nirog.ui.components.StaffImageBytesDialog
@@ -54,6 +60,7 @@ fun DispatcherScreen(
     val context = LocalContext.current
     val s by vm.state.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var assignTarget by remember { mutableStateOf<DispatcherBooking?>(null) }
     var recollectTarget by remember { mutableStateOf<DispatcherBooking?>(null) }
 
@@ -91,12 +98,14 @@ fun DispatcherScreen(
             SelectionPill("No-Show (${s.overview.noShowQueue.size})", tab == 2, { tab = 2 })
         }
 
-        ErrorText(s.error)
-        if (!s.message.isNullOrBlank()) {
-            InfoCard(containerColor = NirogTokens.HeroMint) {
-                Text(s.message!!, color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        SearchFilterBar(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            placeholder = "Search patient, phone, area, or picker",
+        )
+
+        ErrorText(s.error, onRetry = vm::load)
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
 
         InfoCard(containerColor = NirogTokens.HeroMint) {
             Text("Active pickers", fontWeight = FontWeight.Bold)
@@ -109,16 +118,49 @@ fun DispatcherScreen(
             }
         }
 
-        val visibleList = when (tab) {
+        val rawList = when (tab) {
             0 -> s.overview.unassignedBookings
             1 -> s.overview.activePickups
             else -> s.overview.noShowQueue
         }
-
-        if (visibleList.isEmpty()) {
-            InfoCard {
-                Text("No bookings in this queue right now.", color = NirogTokens.SecondaryText)
+        val q = searchQuery.trim().lowercase()
+        val visibleList = if (q.isEmpty()) {
+            rawList
+        } else {
+            rawList.filter { b ->
+                b.patientName.lowercase().contains(q) ||
+                    b.patientPhone.lowercase().contains(q) ||
+                    b.addressLine.lowercase().contains(q) ||
+                    b.packageName.lowercase().contains(q) ||
+                    b.pickerName.orEmpty().lowercase().contains(q)
             }
+        }
+
+        if (s.busy && visibleList.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else if (visibleList.isEmpty()) {
+            EmptyStateCard(
+                icon = NirogIcons.Calendar,
+                title = if (searchQuery.isNotBlank()) "No matching bookings" else "Queue is clear",
+                body = if (searchQuery.isNotBlank()) {
+                    "No bookings match \"$searchQuery\" in this tab."
+                } else {
+                    "No bookings in this queue right now. Switch tabs or refresh to check for new dispatches."
+                },
+                actionLabel = when {
+                    searchQuery.isNotBlank() -> "Clear search"
+                    tab != 0 -> "View unassigned"
+                    else -> "Refresh queue"
+                },
+                onAction = {
+                    when {
+                        searchQuery.isNotBlank() -> searchQuery = ""
+                        tab != 0 -> tab = 0
+                        else -> vm.load()
+                    }
+                },
+            )
         } else {
             Text(
                 "${visibleList.size} booking(s) · Pull down to refresh",

@@ -34,6 +34,14 @@ object NirogTokens {
     val UrgentContainer = Color(0xFFFEE2E2)
     val KhaltiPrimary = Color(0xFF5C2D91)
     val KhaltiBright = Color(0xFF7038B0)
+    val DialogSurface = Color.White
+    val CardRadius = 20.dp
+    val DialogRadius = 18.dp
+    val InputRadius = 14.dp
+    val BannerRadius = 14.dp
+    val ButtonMinHeight = 50.dp
+    val SecondaryButtonMinHeight = 48.dp
+    val CardPadding = 16.dp
 }
 
 private val NirogColors = lightColorScheme(
@@ -113,8 +121,8 @@ private val NirogTypography = Typography(
 
 private val NirogShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(20.dp),
+    medium = RoundedCornerShape(NirogTokens.DialogRadius),
+    large = RoundedCornerShape(NirogTokens.CardRadius),
     extraLarge = RoundedCornerShape(24.dp),
 )
 

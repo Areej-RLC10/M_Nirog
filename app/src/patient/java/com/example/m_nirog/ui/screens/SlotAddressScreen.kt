@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.models.City
+import com.example.m_nirog.ui.components.BookingStepProgress
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
@@ -47,6 +48,7 @@ fun SlotAddressScreen(
     }
 
     NirogScaffold("Date, time and address", onBack) {
+        BookingStepProgress(step = 2, label = "Date, slot & address")
         Text("City", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             City.entries.forEach { c ->
@@ -128,7 +130,7 @@ fun SlotAddressScreen(
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         )
-        ErrorText(s.error)
+        ErrorText(s.error, onRetry = { vm.loadDays() })
         PrimaryButton("Continue", onContinue, enabled = s.canContinue)
     }
 }

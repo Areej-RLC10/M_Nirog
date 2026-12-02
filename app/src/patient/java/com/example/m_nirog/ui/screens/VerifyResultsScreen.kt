@@ -25,6 +25,8 @@ import com.example.m_nirog.core.PdfHelper
 import com.example.m_nirog.core.PdfPreviewDialog
 import com.example.m_nirog.core.SecureScreenEffect
 import com.example.m_nirog.models.LabValue
+import com.example.m_nirog.models.ResultFlag
+import com.example.m_nirog.ui.components.BiomarkerRangeBar
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.LoadingSkeletonCard
@@ -87,6 +89,12 @@ fun VerifyResultsScreen(
                     "Reference: ${v.referenceLow} to ${v.referenceHigh}",
                     style = MaterialTheme.typography.bodySmall,
                     color = NirogTokens.SecondaryText,
+                )
+                BiomarkerRangeBar(
+                    valueText = v.value,
+                    refLowText = v.referenceLow,
+                    refHighText = v.referenceHigh,
+                    isCritical = v.flag == ResultFlag.CRITICAL,
                 )
                 if (v.flaggedByPatient && !v.patientNote.isNullOrBlank()) {
                     MetadataPill(

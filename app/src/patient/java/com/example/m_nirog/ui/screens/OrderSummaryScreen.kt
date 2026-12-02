@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.example.m_nirog.R
 import com.example.m_nirog.models.BookingStatus
 import com.example.m_nirog.models.isPaymentConfirmed
+import com.example.m_nirog.ui.components.BookingStepProgress
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.KhaltiWebViewDialog
@@ -72,6 +73,7 @@ fun OrderSummaryScreen(
         title = stringResource(R.string.order_summary_title),
         onBack = if (booking == null) onBack else null,
     ) {
+        BookingStepProgress(step = 3, label = "Review & pay")
         InfoCard(containerColor = NirogTokens.HeroMint) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

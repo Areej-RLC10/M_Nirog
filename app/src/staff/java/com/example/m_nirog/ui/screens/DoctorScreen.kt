@@ -1,6 +1,8 @@
 package com.example.m_nirog.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +18,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -25,11 +29,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
+import com.example.m_nirog.ui.components.SelectionPill
+import com.example.m_nirog.ui.components.SuccessBanner
 import com.example.m_nirog.ui.components.MetadataPill
+import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
+import com.example.m_nirog.ui.components.BiomarkerRangeBar
 import com.example.m_nirog.ui.components.PrimaryButton
+import com.example.m_nirog.ui.components.SearchFilterBar
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.StaffPdfViewerDialog
 import com.example.m_nirog.ui.components.SummaryRow
@@ -44,6 +55,8 @@ fun DoctorScreen(
     onSignOut: () -> Unit,
 ) {
     val s by vm.state.collectAsState()
+    var filterTab by rememberSaveable { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) { vm.load() }
 
@@ -65,23 +78,89 @@ fun DoctorScreen(
                 SummaryRow("NMC Reg No.", s.session.nmcNumber)
             }
         }
-        ErrorText(s.error)
-        if (!s.message.isNullOrBlank()) {
-            InfoCard(containerColor = NirogTokens.HeroMint) {
-                Text(s.message!!, color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SelectionPill("All (${s.queue.size})", filterTab == 0, { filterTab = 0 })
+            SelectionPill(
+                "Ready (${s.queue.count { it.status == "DOCTOR_REVIEW" }})",
+                filterTab == 1,
+                { filterTab = 1 },
+            )
+            SelectionPill(
+                "Urgent (${s.queue.count { it.isUrgent }})",
+                filterTab == 2,
+                { filterTab = 2 },
+            )
+            SelectionPill(
+                "72h Wait (${s.queue.count { it.status == "AWAITING_VERIFICATION" }})",
+                filterTab == 3,
+                { filterTab = 3 },
+            )
+        }
+
+        SearchFilterBar(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            placeholder = "Search patient, package, or city",
+        )
+
+        val rawVisible = when (filterTab) {
+            1 -> s.queue.filter { it.status == "DOCTOR_REVIEW" }
+            2 -> s.queue.filter { it.isUrgent }
+            3 -> s.queue.filter { it.status == "AWAITING_VERIFICATION" }
+            else -> s.queue
+        }
+        val q = searchQuery.trim().lowercase()
+        val visible = if (q.isEmpty()) {
+            rawVisible
+        } else {
+            rawVisible.filter { item ->
+                item.patientName.lowercase().contains(q) ||
+                    item.packageName.lowercase().contains(q) ||
+                    item.city.lowercase().contains(q)
             }
         }
-        if (s.queue.isEmpty()) {
-            InfoCard {
-                Text("No reports waiting for doctor review.", color = NirogTokens.SecondaryText)
-            }
+
+        ErrorText(s.error, onRetry = vm::load)
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
+        if (s.busy && s.queue.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else if (visible.isEmpty()) {
+            EmptyStateCard(
+                icon = NirogIcons.MedicalBag,
+                title = when {
+                    searchQuery.isNotBlank() -> "No matching cases"
+                    s.queue.isEmpty() -> "No reports waiting for review"
+                    else -> "No cases in this filter"
+                },
+                body = when {
+                    searchQuery.isNotBlank() -> "No clinical cases match \"$searchQuery\"."
+                    s.queue.isEmpty() -> "Uploaded lab drafts will appear here for clinical review and sign-off."
+                    else -> "Switch to All cases or pull down to refresh."
+                },
+                actionLabel = when {
+                    searchQuery.isNotBlank() -> "Clear search"
+                    filterTab != 0 -> "Show all cases"
+                    else -> "Refresh queue"
+                },
+                onAction = {
+                    when {
+                        searchQuery.isNotBlank() -> searchQuery = ""
+                        filterTab != 0 -> filterTab = 0
+                        else -> vm.load()
+                    }
+                },
+            )
         } else {
             Text(
-                "${s.queue.size} case(s) · Pull down to refresh",
+                "${visible.size} case(s) · Pull down to refresh",
                 style = MaterialTheme.typography.bodySmall,
                 color = NirogTokens.SecondaryText,
             )
-            s.queue.forEach { item ->
+            visible.forEach { item ->
                 InfoCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -156,6 +235,7 @@ fun DoctorReviewScreen(
     var nmcNumber by remember(s.session.nmcNumber) { mutableStateOf(s.session.nmcNumber) }
     var urgent by remember(item.bookingId) { mutableStateOf(item.isUrgent) }
     var showReturnDialog by remember { mutableStateOf(false) }
+    var showSignConfirm by remember { mutableStateOf(false) }
 
     NirogScaffold(title = "Clinical Sign-Off", onBack = onBack) {
         InfoCard {
@@ -190,25 +270,33 @@ fun DoctorReviewScreen(
                 Text("No structured values attached.", color = NirogTokens.SecondaryText)
             } else {
                 item.values.forEach { v ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(v.name, fontWeight = FontWeight.SemiBold)
-                            Text("Ref: ${v.referenceLow} - ${v.referenceHigh} ${v.unit}", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("${v.value} ${v.unit}".trim(), fontWeight = FontWeight.Bold)
-                            if (v.flag != "NORMAL") {
-                                MetadataPill(
-                                    text = v.flag.lowercase().replaceFirstChar { it.uppercase() },
-                                    containerColor = if (v.flag == "CRITICAL") NirogTokens.UrgentContainer else NirogTokens.WarningContainer,
-                                    contentColor = if (v.flag == "CRITICAL") NirogTokens.Urgent else NirogTokens.Warning,
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(v.name, fontWeight = FontWeight.SemiBold)
+                                Text("Ref: ${v.referenceLow} - ${v.referenceHigh} ${v.unit}", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${v.value} ${v.unit}".trim(), fontWeight = FontWeight.Bold)
+                                if (v.flag != "NORMAL") {
+                                    MetadataPill(
+                                        text = v.flag.lowercase().replaceFirstChar { it.uppercase() },
+                                        containerColor = if (v.flag == "CRITICAL") NirogTokens.UrgentContainer else NirogTokens.WarningContainer,
+                                        contentColor = if (v.flag == "CRITICAL") NirogTokens.Urgent else NirogTokens.Warning,
+                                    )
+                                }
                             }
                         }
+                        BiomarkerRangeBar(
+                            valueText = v.value,
+                            refLowText = v.referenceLow,
+                            refHighText = v.referenceHigh,
+                            isCritical = v.flag == "CRITICAL",
+                        )
                     }
                 }
             }
@@ -223,28 +311,36 @@ fun DoctorReviewScreen(
                     color = NirogTokens.SecondaryText,
                 )
             }
+            val nmcTrim = nmcNumber.trim()
+            val nmcInvalid = nmcTrim.isBlank() || nmcTrim.any { !it.isDigit() } || nmcTrim.length < 3
             OutlinedTextField(
                 value = doctorName,
                 onValueChange = { doctorName = it },
                 label = { Text("Doctor Name") },
+                isError = doctorName.isBlank(),
+                supportingText = if (doctorName.isBlank()) ({ Text("Doctor name is required") }) else null,
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = nmcNumber,
                 onValueChange = { nmcNumber = it },
                 label = { Text("NMC Registration Number") },
+                isError = nmcInvalid,
+                supportingText = if (nmcInvalid) ({ Text("Enter valid numeric NMC registration number") }) else null,
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = advice,
                 onValueChange = { advice = it },
                 label = { Text("Clinical Interpretation & Next Steps") },
+                isError = advice.isBlank(),
+                supportingText = if (advice.isBlank()) ({ Text("Clinical advice is required before sign-off") }) else null,
                 minLines = 3,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(NirogTokens.InputRadius),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(
@@ -257,17 +353,58 @@ fun DoctorReviewScreen(
             }
         }
 
+        val nmcTrimSubmit = nmcNumber.trim()
+        val canSign = item.status == "DOCTOR_REVIEW" &&
+            doctorName.isNotBlank() &&
+            advice.isNotBlank() &&
+            nmcTrimSubmit.length >= 3 &&
+            nmcTrimSubmit.all { it.isDigit() }
+
         PrimaryButton(
             text = "Sign & Complete Report",
             loading = s.busy,
-            enabled = item.status == "DOCTOR_REVIEW" && advice.isNotBlank() && nmcNumber.isNotBlank(),
-            onClick = { vm.complete(item.bookingId, advice, nmcNumber, doctorName, urgent, onBack) },
+            enabled = canSign,
+            onClick = { showSignConfirm = true },
         )
 
         SecondaryButton(
             text = "Return to Lab for Correction",
             urgent = true,
             onClick = { showReturnDialog = true },
+        )
+    }
+
+    if (showSignConfirm) {
+        val abnormalCount = item.values.count { it.flag != "NORMAL" }
+        AlertDialog(
+            onDismissRequest = { showSignConfirm = false },
+            containerColor = NirogTokens.DialogSurface,
+            title = { Text("Confirm Clinical Sign-Off", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Patient: ${item.patientName}")
+                    Text("Signing physician: Dr. ${doctorName.trim()} (NMC ${nmcNumber.trim()})")
+                    Text("Biomarkers: ${item.values.size} values ($abnormalCount flagged)")
+                    if (urgent) {
+                        Text(
+                            "Marked URGENT: patient will receive an immediate critical alert.",
+                            color = NirogTokens.Urgent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignConfirm = false
+                        vm.complete(item.bookingId, advice, nmcNumber, doctorName, urgent, onBack)
+                    },
+                ) { Text("Sign & Release") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignConfirm = false }) { Text("Review Again") }
+            },
         )
     }
 

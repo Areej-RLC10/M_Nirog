@@ -2,6 +2,12 @@ package com.example.m_nirog.ui.screens
 
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -88,7 +94,13 @@ fun MyBookingsScreen(
             onSelect = { selectedSegment = it },
         )
 
-        if (selectedSegment == 0) {
+        AnimatedContent(
+            targetState = selectedSegment,
+            transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            label = "bookingsSegment",
+        ) { segment ->
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (segment == 0) {
             ErrorText(bookingsState.error)
             if (bookingsState.busy && bookingsState.items.isEmpty()) {
                 LoadingSkeletonCard()
@@ -281,6 +293,8 @@ fun MyBookingsScreen(
                 }
             }
         }
+            }
+        }
     }
 
     val activeUri = previewPdfUri
@@ -331,11 +345,21 @@ private fun BookingsSectionSwitch(
         ) {
             listOf("Checkups", "Records").forEachIndexed { idx, label ->
                 val selected = selectedIndex == idx
+                val tabBg by animateColorAsState(
+                    targetValue = if (selected) Color.White else Color.Transparent,
+                    animationSpec = tween(200),
+                    label = "segBg",
+                )
+                val tabFg by animateColorAsState(
+                    targetValue = if (selected) NirogTokens.Primary else NirogTokens.SecondaryText,
+                    animationSpec = tween(200),
+                    label = "segFg",
+                )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .clip(CircleShape)
-                        .background(if (selected) Color.White else Color.Transparent)
+                        .background(tabBg)
                         .clickable { onSelect(idx) }
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center,
@@ -344,7 +368,7 @@ private fun BookingsSectionSwitch(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (selected) NirogTokens.Primary else NirogTokens.SecondaryText,
+                        color = tabFg,
                     )
                 }
             }

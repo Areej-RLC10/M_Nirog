@@ -15,6 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -350,4 +353,109 @@ object NirogIcons {
             viewportWidth = 24f,
             viewportHeight = 24f,
         ).apply(block).build()
+}
+
+enum class SpotArtKind {
+    PAYMENT_FAILED,
+    PICKUP_MISSED,
+    SAMPLE_NEEDED,
+    REPORT_READY,
+}
+
+@Composable
+fun ClinicalSpotIllustration(
+    kind: SpotArtKind,
+    modifier: Modifier = Modifier,
+) {
+    val (bgColor, accentColor) = when (kind) {
+        SpotArtKind.PAYMENT_FAILED -> NirogTokens.WarningContainer to NirogTokens.Warning
+        SpotArtKind.PICKUP_MISSED -> NirogTokens.WarningContainer to NirogTokens.Warning
+        SpotArtKind.SAMPLE_NEEDED -> NirogTokens.MarigoldContainer to NirogTokens.Marigold
+        SpotArtKind.REPORT_READY -> NirogTokens.SuccessContainer to NirogTokens.Success
+    }
+    Canvas(modifier = modifier.size(72.dp)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(color = bgColor, radius = w * 0.48f, center = Offset(w * 0.5f, h * 0.5f))
+        drawCircle(color = Color.White, radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f))
+        when (kind) {
+            SpotArtKind.PAYMENT_FAILED -> {
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.16f),
+                    topLeft = Offset(w * 0.28f, h * 0.36f),
+                    size = Size(w * 0.44f, h * 0.28f),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(w * 0.28f, h * 0.36f),
+                    size = Size(w * 0.44f, h * 0.28f),
+                    cornerRadius = CornerRadius(8f, 8f),
+                    style = Stroke(width = 3.5f),
+                )
+                drawLine(
+                    color = accentColor,
+                    start = Offset(w * 0.28f, h * 0.45f),
+                    end = Offset(w * 0.72f, h * 0.45f),
+                    strokeWidth = 3.5f,
+                )
+            }
+            SpotArtKind.PICKUP_MISSED -> {
+                drawCircle(
+                    color = accentColor,
+                    radius = w * 0.19f,
+                    center = Offset(w * 0.5f, h * 0.5f),
+                    style = Stroke(width = 4f),
+                )
+                drawLine(
+                    color = accentColor,
+                    start = Offset(w * 0.5f, h * 0.5f),
+                    end = Offset(w * 0.5f, h * 0.38f),
+                    strokeWidth = 4f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accentColor,
+                    start = Offset(w * 0.5f, h * 0.5f),
+                    end = Offset(w * 0.60f, h * 0.55f),
+                    strokeWidth = 4f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            SpotArtKind.SAMPLE_NEEDED -> {
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(w * 0.42f, h * 0.31f),
+                    size = Size(w * 0.16f, h * 0.38f),
+                    cornerRadius = CornerRadius(12f, 12f),
+                    style = Stroke(width = 3.8f),
+                )
+                drawLine(
+                    color = accentColor,
+                    start = Offset(w * 0.38f, h * 0.31f),
+                    end = Offset(w * 0.62f, h * 0.31f),
+                    strokeWidth = 4.2f,
+                    cap = StrokeCap.Round,
+                )
+                drawRoundRect(
+                    color = accentColor.copy(alpha = 0.28f),
+                    topLeft = Offset(w * 0.44f, h * 0.50f),
+                    size = Size(w * 0.12f, h * 0.17f),
+                    cornerRadius = CornerRadius(8f, 8f),
+                )
+            }
+            SpotArtKind.REPORT_READY -> {
+                val p = Path().apply {
+                    moveTo(w * 0.34f, h * 0.51f)
+                    lineTo(w * 0.45f, h * 0.62f)
+                    lineTo(w * 0.67f, h * 0.39f)
+                }
+                drawPath(
+                    path = p,
+                    color = accentColor,
+                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+        }
+    }
 }

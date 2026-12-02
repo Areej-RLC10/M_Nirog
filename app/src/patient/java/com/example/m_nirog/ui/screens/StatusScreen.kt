@@ -2,7 +2,14 @@ package com.example.m_nirog.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -745,6 +752,11 @@ private fun StepRow(
     onCallPicker: (String) -> Unit,
 ) {
     val primary = NirogTokens.Primary
+    val connectorColor by animateColorAsState(
+        targetValue = if (connectorCompleted) primary else Color(0xFFD5E2DF),
+        animationSpec = tween(300),
+        label = "timelineConnector",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -772,20 +784,57 @@ private fun StepRow(
                         modifier = Modifier.size(13.dp),
                     )
                 }
-                StepState.Current -> Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(NirogTokens.MintSurface)
-                        .border(BorderStroke(3.dp, primary), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(primary),
+                StepState.Current -> {
+                    val pulse = rememberInfiniteTransition(label = "stepPulse")
+                    val haloScale by pulse.animateFloat(
+                        initialValue = 1f,
+                        targetValue = 1.45f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1400),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "haloScale",
                     )
+                    val haloAlpha by pulse.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1400),
+                            repeatMode = RepeatMode.Restart,
+                        ),
+                        label = "haloAlpha",
+                    )
+                    Box(
+                        modifier = Modifier.size(22.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = haloScale
+                                    scaleY = haloScale
+                                    alpha = haloAlpha
+                                }
+                                .clip(CircleShape)
+                                .background(primary),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(NirogTokens.MintSurface)
+                                .border(BorderStroke(3.dp, primary), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(primary),
+                            )
+                        }
+                    }
                 }
                 StepState.Todo -> Box(
                     modifier = Modifier
@@ -798,7 +847,7 @@ private fun StepRow(
                     modifier = Modifier
                         .width(2.dp)
                         .weight(1f)
-                        .background(if (connectorCompleted) primary else Color(0xFFD5E2DF)),
+                        .background(connectorColor),
                 )
             }
         }

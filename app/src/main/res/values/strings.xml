@@ -54,4 +54,21 @@
     <string name="picker_take_photo_proof">Take doorway photo proof</string>
     <string name="picker_photo_attached">Doorway photo proof attached</string>
     <string name="picker_mark_no_show">Mark patient no-show</string>
+
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get started</string>
+    <string name="onboarding_title_1">Home lab checkups at your doorstep</string>
+    <string name="onboarding_body_1">Pick a health package and book a morning home blood collection slot in Kathmandu or Pokhara.</string>
+    <string name="onboarding_title_2">Live pickup &amp; testing tracking</string>
+    <string name="onboarding_body_2">Know when your collector arrives, when the lab receives your barcoded sample, and verify draft results.</string>
+    <string name="onboarding_title_3">Doctor-reviewed health reports</string>
+    <string name="onboarding_body_3">View easy biomarker range bars, download signed PDF reports, and read licensed doctor advice anytime.</string>
+
+    <string name="payment_confirmed_title">Payment confirmed</string>
+    <string name="payment_confirmed_subtitle">Your Khalti payment succeeded and your home sample pickup slot is now reserved.</string>
+    <string name="track_pickup_status">Track pickup status</string>
+    <string name="results_verified_title">Draft results verified</string>
+    <string name="results_verified_subtitle">Thank you for confirming. Your report is now moving to our licensed doctor for final clinical review and sign-off.</string>
+    <string name="back_to_booking_status">Back to booking status</string>
 </resources>

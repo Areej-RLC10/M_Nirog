@@ -11,7 +11,15 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,7 +55,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,12 +69,17 @@ import com.example.m_nirog.R
 import com.example.m_nirog.core.DevConfig
 import com.example.m_nirog.models.PickerJobStatus
 import com.example.m_nirog.ui.components.BarcodeScannerDialog
+import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
 import com.example.m_nirog.ui.components.MetadataPill
+import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SecondaryButton
+import com.example.m_nirog.ui.components.SelectionPill
+import com.example.m_nirog.ui.components.SuccessBanner
 import com.example.m_nirog.ui.components.SummaryRow
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.PickerViewModel
@@ -90,6 +106,7 @@ fun PickerPickupsScreen(
     onSignOut: () -> Unit = {},
 ) {
     val s by vm.state.collectAsState()
+    var filterTab by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) { vm.load() }
 
@@ -116,38 +133,62 @@ fun PickerPickupsScreen(
                 )
             }
         }
-        ErrorText(s.error)
-        if (!s.message.isNullOrBlank()) {
-            Surface(
-                color = NirogTokens.SuccessContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    s.message!!,
-                    color = NirogTokens.Success,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SelectionPill("All (${s.pickups.size})", filterTab == 0, { filterTab = 0 })
+            SelectionPill(
+                "Active (${s.pickups.count { it.status == PickerJobStatus.ASSIGNED || it.status == PickerJobStatus.ARRIVED }})",
+                filterTab == 1,
+                { filterTab = 1 },
+            )
+            SelectionPill(
+                "Collected (${s.pickups.count { it.status == PickerJobStatus.COLLECTED }})",
+                filterTab == 2,
+                { filterTab = 2 },
+            )
+            SelectionPill(
+                "No-Show (${s.pickups.count { it.status == PickerJobStatus.NO_SHOW }})",
+                filterTab == 3,
+                { filterTab = 3 },
+            )
         }
 
-        if (s.pickups.isEmpty()) {
-            InfoCard {
-                Text("No assigned pickups yet.", fontWeight = FontWeight.SemiBold, color = NirogTokens.DeepText)
-                Text(
-                    "Pull down to refresh when dispatcher assigns a paid booking in your city.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NirogTokens.SecondaryText,
-                )
-            }
+        val visiblePickups = when (filterTab) {
+            1 -> s.pickups.filter { it.status == PickerJobStatus.ASSIGNED || it.status == PickerJobStatus.ARRIVED }
+            2 -> s.pickups.filter { it.status == PickerJobStatus.COLLECTED }
+            3 -> s.pickups.filter { it.status == PickerJobStatus.NO_SHOW }
+            else -> s.pickups
+        }
+
+        ErrorText(s.error, onRetry = vm::load)
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
+
+        if (s.busy && s.pickups.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else if (visiblePickups.isEmpty()) {
+            EmptyStateCard(
+                icon = NirogIcons.HomeVisit,
+                title = if (s.pickups.isEmpty()) "No assigned pickups yet" else "No pickups in this filter",
+                body = if (s.pickups.isEmpty()) {
+                    "Pull down or tap refresh when dispatch assigns a paid booking in your city."
+                } else {
+                    "Show all assigned pickups or pull down to refresh."
+                },
+                actionLabel = if (s.pickups.isEmpty()) "Refresh queue" else "Show all pickups",
+                onAction = {
+                    if (s.pickups.isEmpty()) vm.load() else filterTab = 0
+                },
+            )
         } else {
             Text(
-                "${s.pickups.size} assigned job(s) · Pull down to refresh",
+                "${visiblePickups.size} job(s) · Pull down to refresh",
                 style = MaterialTheme.typography.bodySmall,
                 color = NirogTokens.SecondaryText,
             )
-            s.pickups.forEach { job ->
+            visiblePickups.forEach { job ->
                 val (badgeBg, badgeFg) = pickerStatusColors(job.status)
                 InfoCard(
                     modifier = Modifier
@@ -238,6 +279,7 @@ fun PickerPickupDetailScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val s by vm.state.collectAsState()
     val job = s.find(pickupId) ?: return
 
@@ -374,20 +416,7 @@ fun PickerPickupDetailScreen(
             }
         }
 
-        if (!s.message.isNullOrBlank()) {
-            Surface(
-                color = NirogTokens.SuccessContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    s.message!!,
-                    color = NirogTokens.Success,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                )
-            }
-        }
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
         ErrorText(s.error)
 
         if (job.status == PickerJobStatus.ASSIGNED) {
@@ -400,7 +429,7 @@ fun PickerPickupDetailScreen(
                 )
                 PrimaryButton(
                     stringResource(R.string.picker_arrived),
-                    onClick = { vm.markArrived(job.id) },
+                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.markArrived(job.id) },
                     loading = s.busy,
                 )
             }
@@ -436,7 +465,7 @@ fun PickerPickupDetailScreen(
                 )
                 PrimaryButton(
                     stringResource(R.string.picker_confirm_collected),
-                    onClick = { vm.collectSample(job.id, barcodeInput) },
+                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.collectSample(job.id, barcodeInput) },
                     loading = s.busy,
                 )
             }
@@ -471,7 +500,12 @@ fun PickerPickupDetailScreen(
                         )
                     }
 
-                    if (showNoShowPanel) {
+                    AnimatedVisibility(
+                        visible = showNoShowPanel,
+                        enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+                        exit = shrinkVertically(tween(180)) + fadeOut(tween(150)),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HorizontalDivider(color = NirogTokens.CardBorder)
                         if (!waitCompleted) {
                             MetadataPill(
@@ -520,10 +554,11 @@ fun PickerPickupDetailScreen(
                         }
                         SecondaryButton(
                             stringResource(R.string.picker_mark_no_show),
-                            onClick = { vm.markNoShow(job.id) },
+                            onClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); vm.markNoShow(job.id) },
                             enabled = waitCompleted && !photoSource.isNullOrBlank() && !s.busy,
                             urgent = waitCompleted && !photoSource.isNullOrBlank(),
                         )
+                        }
                     }
                 }
             }

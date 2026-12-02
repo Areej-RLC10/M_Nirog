@@ -2,6 +2,8 @@ package com.example.m_nirog.ui.screens
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
@@ -23,6 +25,7 @@ import com.example.m_nirog.core.PdfHelper
 import com.example.m_nirog.core.PdfPreviewDialog
 import com.example.m_nirog.core.SecureScreenEffect
 import com.example.m_nirog.models.ResultFlag
+import com.example.m_nirog.ui.components.BiomarkerRangeBar
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.LoadingSkeletonCard
@@ -65,19 +68,27 @@ fun ReportAndAdviceScreen(
                         ResultFlag.LOW, ResultFlag.HIGH -> NirogTokens.WarningContainer to NirogTokens.Warning
                         ResultFlag.CRITICAL -> NirogTokens.UrgentContainer to NirogTokens.Urgent
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(v.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("${v.value} ${v.unit}", fontWeight = FontWeight.SemiBold)
-                            MetadataPill(v.flag.label, containerColor = bg, contentColor = fg)
+                            Text(v.name, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text("${v.value} ${v.unit}", fontWeight = FontWeight.SemiBold)
+                                MetadataPill(v.flag.label, containerColor = bg, contentColor = fg)
+                            }
                         }
+                        BiomarkerRangeBar(
+                            valueText = v.value,
+                            refLowText = v.referenceLow,
+                            refHighText = v.referenceHigh,
+                            isCritical = v.flag == ResultFlag.CRITICAL,
+                        )
                     }
                     if (idx < vals.lastIndex) {
                         HorizontalDivider(color = NirogTokens.CardBorder)

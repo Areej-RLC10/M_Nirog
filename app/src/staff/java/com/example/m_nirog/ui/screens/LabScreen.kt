@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,12 +43,16 @@ import androidx.core.content.ContextCompat
 import com.example.m_nirog.models.LabQueueItem
 import com.example.m_nirog.models.StaffLabValue
 import com.example.m_nirog.ui.components.BarcodeScannerDialog
+import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
+import com.example.m_nirog.ui.components.SuccessBanner
 import com.example.m_nirog.ui.components.MetadataPill
 import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
+import com.example.m_nirog.ui.components.SearchFilterBar
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.SelectionPill
 import com.example.m_nirog.ui.components.StaffPdfViewerDialog
@@ -65,6 +70,7 @@ fun LabScreen(
     val context = LocalContext.current
     val s by vm.state.collectAsState()
     var filterTab by remember { mutableIntStateOf(0) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var receiveTarget by remember { mutableStateOf<LabQueueItem?>(null) }
     var rejectTarget by remember { mutableStateOf<LabQueueItem?>(null) }
     var barcodeText by remember { mutableStateOf("") }
@@ -77,11 +83,22 @@ fun LabScreen(
 
     LaunchedEffect(Unit) { vm.load() }
 
-    val visible = when (filterTab) {
+    val rawVisible = when (filterTab) {
         1 -> s.queue.filter { it.status in setOf("SAMPLE_COLLECTED", "AT_LAB") }
         2 -> s.queue.filter { it.status == "TESTING" }
         3 -> s.queue.filter { it.status == "CORRECTION_REQUIRED" }
         else -> s.queue
+    }
+    val q = searchQuery.trim().lowercase()
+    val visible = if (q.isEmpty()) {
+        rawVisible
+    } else {
+        rawVisible.filter { item ->
+            item.patientName.lowercase().contains(q) ||
+                item.packageName.lowercase().contains(q) ||
+                item.city.lowercase().contains(q) ||
+                item.sampleBarcode.orEmpty().lowercase().contains(q)
+        }
     }
 
     NirogScaffold(
@@ -106,17 +123,40 @@ fun LabScreen(
             SelectionPill("Rework (${s.queue.count { it.status == "CORRECTION_REQUIRED" }})", filterTab == 3, { filterTab = 3 })
         }
 
-        ErrorText(s.error)
-        if (!s.message.isNullOrBlank()) {
-            InfoCard(containerColor = NirogTokens.HeroMint) {
-                Text(s.message!!, color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        SearchFilterBar(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            placeholder = "Search patient, package, or barcode",
+        )
 
-        if (visible.isEmpty()) {
-            InfoCard {
-                Text("No samples in this lab queue.", color = NirogTokens.SecondaryText)
-            }
+        ErrorText(s.error, onRetry = vm::load)
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
+
+        if (s.busy && visible.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else if (visible.isEmpty()) {
+            EmptyStateCard(
+                icon = NirogIcons.LabFlask,
+                title = if (searchQuery.isNotBlank()) "No matching samples" else "No samples in this queue",
+                body = if (searchQuery.isNotBlank()) {
+                    "No lab samples match \"$searchQuery\"."
+                } else {
+                    "Samples collected by field phlebotomists appear here once picked up."
+                },
+                actionLabel = when {
+                    searchQuery.isNotBlank() -> "Clear search"
+                    filterTab != 0 -> "Show all samples"
+                    else -> "Refresh queue"
+                },
+                onAction = {
+                    when {
+                        searchQuery.isNotBlank() -> searchQuery = ""
+                        filterTab != 0 -> filterTab = 0
+                        else -> vm.load()
+                    }
+                },
+            )
         } else {
             Text(
                 "${visible.size} sample(s) · Pull down to refresh",
@@ -309,6 +349,7 @@ fun LabReportEditorScreen(
     }
     var selectedPdfUri by remember(item.bookingId) { mutableStateOf<Uri?>(null) }
     var urgent by remember(item.bookingId) { mutableStateOf(item.isUrgent) }
+    var showSubmitConfirm by remember { mutableStateOf(false) }
 
     val pdfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) selectedPdfUri = uri
@@ -328,13 +369,31 @@ fun LabReportEditorScreen(
 
         rows.forEachIndexed { idx, row ->
             InfoCard {
+                val previewFlag = run {
+                    val vNum = row.value.trim().replace(",", "").toDoubleOrNull()
+                    val loNum = row.referenceLow.trim().replace(",", "").toDoubleOrNull()
+                    val hiNum = row.referenceHigh.trim().replace(",", "").toDoubleOrNull()
+                    when {
+                        row.flag == "CRITICAL" -> Triple("Critical", NirogTokens.UrgentContainer, NirogTokens.Urgent)
+                        vNum != null && loNum != null && vNum < loNum -> Triple("Low", NirogTokens.WarningContainer, NirogTokens.Warning)
+                        vNum != null && hiNum != null && vNum > hiNum -> Triple("High", NirogTokens.WarningContainer, NirogTokens.Warning)
+                        vNum != null && loNum != null && hiNum != null -> Triple("Normal", NirogTokens.SuccessContainer, NirogTokens.Success)
+                        else -> null
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text("Biomarker #${idx + 1}", fontWeight = FontWeight.Bold)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (previewFlag != null) {
+                            MetadataPill(previewFlag.first, previewFlag.second, previewFlag.third)
+                        }
                         if (row.flaggedByPatient) {
                             MetadataPill("Patient Flagged", NirogTokens.UrgentContainer, NirogTokens.Urgent)
                         }
@@ -348,11 +407,18 @@ fun LabReportEditorScreen(
                 if (!row.patientNote.isNullOrBlank()) {
                     Text("Patient note: ${row.patientNote}", color = NirogTokens.Urgent, style = MaterialTheme.typography.bodySmall)
                 }
+                val valueNonNumeric = row.value.isNotBlank() &&
+                    row.referenceLow.trim().replace(",", "").toDoubleOrNull() != null &&
+                    row.referenceHigh.trim().replace(",", "").toDoubleOrNull() != null &&
+                    row.value.trim().replace(",", "").toDoubleOrNull() == null
                 OutlinedTextField(
                     value = row.name,
                     onValueChange = { rows[idx] = row.copy(name = it) },
                     label = { Text("Test Name") },
+                    isError = row.name.isBlank(),
+                    supportingText = if (row.name.isBlank()) ({ Text("Test name is required") }) else null,
                     singleLine = true,
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -360,7 +426,14 @@ fun LabReportEditorScreen(
                         value = row.value,
                         onValueChange = { rows[idx] = row.copy(value = it) },
                         label = { Text("Measured Value") },
+                        isError = row.value.isBlank() || valueNonNumeric,
+                        supportingText = when {
+                            row.value.isBlank() -> ({ Text("Required") })
+                            valueNonNumeric -> ({ Text("Enter numeric value") })
+                            else -> null
+                        },
                         singleLine = true,
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
                         modifier = Modifier.weight(1f),
                     )
                     OutlinedTextField(
@@ -427,7 +500,46 @@ fun LabReportEditorScreen(
             text = "Submit Draft for Verification",
             loading = s.busy,
             enabled = rows.isNotEmpty() && rows.all { it.name.isNotBlank() && it.value.isNotBlank() },
-            onClick = { vm.uploadReport(item.bookingId, rows.toList(), selectedPdfUri, urgent, onBack) },
+            onClick = { showSubmitConfirm = true },
+        )
+    }
+
+    if (showSubmitConfirm) {
+        val flaggedCount = rows.count { r ->
+            val vNum = r.value.trim().replace(",", "").toDoubleOrNull()
+            val loNum = r.referenceLow.trim().replace(",", "").toDoubleOrNull()
+            val hiNum = r.referenceHigh.trim().replace(",", "").toDoubleOrNull()
+            r.flag == "CRITICAL" || (vNum != null && ((loNum != null && vNum < loNum) || (hiNum != null && vNum > hiNum)))
+        }
+        AlertDialog(
+            onDismissRequest = { showSubmitConfirm = false },
+            containerColor = NirogTokens.DialogSurface,
+            title = { Text("Confirm Draft Upload", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Patient: ${item.patientName}")
+                    Text("Biomarkers: ${rows.size} total ($flaggedCount abnormal/critical)")
+                    Text("PDF: ${if (selectedPdfUri != null || item.hasPdf) "Attached" else "None attached"}")
+                    if (urgent) {
+                        Text(
+                            "Urgent/Critical alert will notify patient and doctor immediately.",
+                            color = NirogTokens.Urgent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSubmitConfirm = false
+                        vm.uploadReport(item.bookingId, rows.toList(), selectedPdfUri, urgent, onBack)
+                    },
+                ) { Text("Upload Draft") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSubmitConfirm = false }) { Text("Review Again") }
+            },
         )
     }
 

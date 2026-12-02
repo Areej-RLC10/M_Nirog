@@ -37,6 +37,9 @@ class SessionStore(context: Context) : AuthTokenStore {
     fun city(): String = prefs.getString("city", "") ?: ""
     fun saveCity(city: String) = prefs.edit().putString("city", city).apply()
 
+    fun hasSeenOnboarding(): Boolean = prefs.getBoolean("seen_onboarding", false)
+    fun setHasSeenOnboarding(seen: Boolean) = prefs.edit().putBoolean("seen_onboarding", seen).apply()
+
     override fun role(): String = prefs.getString("role", "PATIENT") ?: "PATIENT"
     override fun saveRole(role: String) = prefs.edit().putString("role", role).apply()
 
@@ -50,7 +53,13 @@ class SessionStore(context: Context) : AuthTokenStore {
     override fun accessToken(): String? = prefs.getString("access_enc", null)?.let(::decrypt)
     override fun refreshToken(): String? = prefs.getString("refresh_enc", null)?.let(::decrypt)
 
-    override fun clear() = prefs.edit().clear().apply()
+    override fun clear() {
+        val seen = hasSeenOnboarding()
+        prefs.edit()
+            .clear()
+            .putBoolean("seen_onboarding", seen)
+            .apply()
+    }
 
     private fun getOrCreateKey(): SecretKey? = runCatching {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }

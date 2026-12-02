@@ -16,6 +16,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,7 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.m_nirog.ui.components.ClinicalSpotIllustration
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.SpotArtKind
 import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
@@ -38,15 +43,10 @@ fun NewSampleNeededScreen(
 ) {
     NirogScaffold("New sample needed", onBack = onBack) {
         InfoCard(containerColor = NirogTokens.WarningContainer) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(NirogIcons.Warning, contentDescription = null, tint = NirogTokens.Warning, modifier = Modifier.size(20.dp))
-            }
+            ClinicalSpotIllustration(
+                kind = SpotArtKind.SAMPLE_NEEDED,
+                modifier = Modifier.size(64.dp),
+            )
             Text("The lab could not use your sample", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("Reason: $labReason. A new pickup is free. We will confirm a new time shortly.")
         }
@@ -67,15 +67,10 @@ fun PickupMissedScreen(
 ) {
     NirogScaffold("Pickup missed", onBack = onBack) {
         InfoCard(containerColor = NirogTokens.WarningContainer) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(NirogIcons.Warning, contentDescription = null, tint = NirogTokens.Warning, modifier = Modifier.size(20.dp))
-            }
+            ClinicalSpotIllustration(
+                kind = SpotArtKind.PICKUP_MISSED,
+                modifier = Modifier.size(64.dp),
+            )
             Text("We could not collect your sample", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text("The sample collector waited 15 minutes at your address. This booking is closed and cannot be refunded.")
         }
@@ -90,6 +85,10 @@ fun UrgentResultScreen(
     onOpenReport: () -> Unit,
     onDismiss: (() -> Unit)? = null,
 ) {
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(Unit) {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = NirogTokens.Background,

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +39,12 @@ import com.example.m_nirog.models.AdminSlotItem
 import com.example.m_nirog.models.AdminUserItem
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
+import com.example.m_nirog.ui.components.SuccessBanner
 import com.example.m_nirog.ui.components.MetadataPill
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
+import com.example.m_nirog.ui.components.SearchFilterBar
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.SelectionPill
 import com.example.m_nirog.ui.components.StaffPdfViewerDialog
@@ -96,19 +100,20 @@ fun AdminScreen(
             SelectionPill("Audit Logs", tab == 4, { tab = 4 })
         }
 
-        ErrorText(s.error)
-        if (!s.message.isNullOrBlank()) {
-            InfoCard(containerColor = NirogTokens.HeroMint) {
-                Text(s.message!!, color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        ErrorText(s.error, onRetry = vm::loadAll)
+        SuccessBanner(s.message, onDismiss = vm::clearFeedback)
 
-        when (tab) {
-            0 -> AdminStaffTab(s, vm)
-            1 -> AdminBookingsTab(s, vm)
-            2 -> AdminRefundsTab(s, vm)
-            3 -> AdminCatalogTab(s, vm)
-            else -> AdminAuditTab(s)
+        if (s.busy && s.users.isEmpty() && s.bookings.isEmpty() && s.refunds.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else {
+            when (tab) {
+                0 -> AdminStaffTab(s, vm)
+                1 -> AdminBookingsTab(s, vm)
+                2 -> AdminRefundsTab(s, vm)
+                3 -> AdminCatalogTab(s, vm)
+                else -> AdminAuditTab(s)
+            }
         }
     }
 
@@ -150,10 +155,29 @@ fun AdminScreen(
 private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
     var showCreate by remember { mutableStateOf(false) }
     var toggleTarget by remember { mutableStateOf<AdminUserItem?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
 
     PrimaryButton("+ Add Staff Account", onClick = { showCreate = true })
+    SearchFilterBar(
+        query = query,
+        onQueryChange = { query = it },
+        placeholder = "Search staff by name, phone, or role",
+    )
 
-    s.users.forEach { u ->
+    val q = query.trim().lowercase()
+    val filteredUsers = if (q.isEmpty()) {
+        s.users
+    } else {
+        s.users.filter { u ->
+            u.fullName.lowercase().contains(q) ||
+                u.phone.lowercase().contains(q) ||
+                u.role.lowercase().contains(q) ||
+                u.city.lowercase().contains(q) ||
+                u.nmcNumber.lowercase().contains(q)
+        }
+    }
+
+    filteredUsers.forEach { u ->
         InfoCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -201,9 +225,31 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         Dialog(onDismissRequest = { showCreate = false }) {
             Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val phoneDigits = phone.filter { it.isDigit() }
+                    val phoneValid = (phoneDigits.length == 10 && (phoneDigits.startsWith("98") || phoneDigits.startsWith("97"))) ||
+                        (phoneDigits.length == 13 && phoneDigits.startsWith("9779") && (phoneDigits[4] == '8' || phoneDigits[4] == '7'))
+                    val nmcTrim = nmc.trim()
+                    val nmcInvalid = role == "DOCTOR" && (nmcTrim.length < 3 || nmcTrim.any { !it.isDigit() })
                     Text("Create Staff User", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone (+977...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(fullName, { fullName = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        phone,
+                        { phone = it },
+                        label = { Text("Phone (+977...)") },
+                        isError = phone.isNotBlank() && !phoneValid,
+                        supportingText = if (phone.isNotBlank() && !phoneValid) ({ Text("Enter valid 10-digit Nepal mobile") }) else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        fullName,
+                        { fullName = it },
+                        label = { Text("Full Name") },
+                        isError = fullName.isBlank(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         roles.forEach { r -> SelectionPill(r, role == r, { role = r }) }
                     }
@@ -213,13 +259,22 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
                         }
                     }
                     if (role == "DOCTOR") {
-                        OutlinedTextField(nmc, { nmc = it }, label = { Text("NMC Registration No.") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(
+                            nmc,
+                            { nmc = it },
+                            label = { Text("NMC Registration No.") },
+                            isError = nmcInvalid,
+                            supportingText = if (nmcInvalid) ({ Text("Enter numeric NMC number") }) else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(NirogTokens.InputRadius),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         SecondaryButton("Cancel", { showCreate = false }, modifier = Modifier.weight(1f))
                         PrimaryButton(
                             text = "Create",
-                            enabled = phone.isNotBlank() && fullName.isNotBlank() && (role != "DOCTOR" || nmc.isNotBlank()),
+                            enabled = phoneValid && fullName.isNotBlank() && !nmcInvalid,
                             onClick = {
                                 vm.createStaff(phone, fullName, role, city, nmc)
                                 showCreate = false
@@ -254,8 +309,28 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
     var reportTarget by remember { mutableStateOf<AdminBookingItem?>(null) }
     var reassignTarget by remember { mutableStateOf<AdminBookingItem?>(null) }
     var reasonTarget by remember { mutableStateOf<Pair<AdminBookingItem, String>?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
 
-    s.bookings.forEach { b ->
+    SearchFilterBar(
+        query = query,
+        onQueryChange = { query = it },
+        placeholder = "Search bookings by patient, phone, or city",
+    )
+
+    val q = query.trim().lowercase()
+    val filteredBookings = if (q.isEmpty()) {
+        s.bookings
+    } else {
+        s.bookings.filter { b ->
+            b.patientName.lowercase().contains(q) ||
+                b.patientPhone.lowercase().contains(q) ||
+                b.packageName.lowercase().contains(q) ||
+                b.city.lowercase().contains(q) ||
+                b.pickerName.orEmpty().lowercase().contains(q)
+        }
+    }
+
+    filteredBookings.forEach { b ->
         InfoCard {
             val (statusLabel, pillBg, pillFg) = formatAdminBookingStatus(b.status)
             Row(

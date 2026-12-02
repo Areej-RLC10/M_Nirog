@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.core.NepalTime
+import com.example.m_nirog.ui.components.BookingStepProgress
+import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.HimalayanRidgeBackdrop
 import com.example.m_nirog.ui.components.InfoCard
@@ -95,14 +97,20 @@ fun PackagesScreen(vm: BookingViewModel, onSelect: () -> Unit) {
             }
         }
 
-        ErrorText(s.error)
-        if (!s.error.isNullOrBlank() && s.packages.isEmpty() && !s.busy) {
-            SecondaryButton("Try again", onClick = vm::refreshPackages)
-        }
+        BookingStepProgress(step = 1, label = "Choose a package")
+        ErrorText(s.error, onRetry = vm::refreshPackages)
 
         if (s.busy && s.packages.isEmpty()) {
             LoadingSkeletonCard()
             LoadingSkeletonCard()
+        } else if (s.packages.isEmpty() && s.error.isNullOrBlank()) {
+            EmptyStateCard(
+                icon = NirogIcons.LabFlask,
+                title = "No packages available right now",
+                body = "Pull down or tap refresh to check the latest diagnostic packages.",
+                actionLabel = "Refresh packages",
+                onAction = vm::refreshPackages,
+            )
         }
 
         s.packages.forEach { pkg ->

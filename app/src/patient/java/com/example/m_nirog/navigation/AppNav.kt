@@ -5,6 +5,16 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -60,6 +70,7 @@ import com.example.m_nirog.ui.screens.*
 import com.example.m_nirog.ui.viewmodels.*
 
 object Routes {
+    const val ONBOARDING = "onboarding"
     const val LOGIN = "login"
     const val CONSENT = "consent"
     const val PACKAGES = "packages"
@@ -68,6 +79,8 @@ object Routes {
     const val STATUS = "status"
 
     const val VERIFYING_PAYMENT = "verifying_payment"
+    const val PAYMENT_SUCCESS = "payment_success"
+    const val VERIFY_SUCCESS = "verify_success"
     const val PAYMENT_FAILED = "payment_failed"
     const val MY_BOOKINGS = "my_bookings"
     const val ALERTS = "alerts"
@@ -136,7 +149,9 @@ fun AppNav() {
 
     val start = remember {
         val a = auth.state.value
+        val seenOnboarding = SessionStore(context).hasSeenOnboarding()
         when {
+            !a.loggedIn && !seenOnboarding -> Routes.ONBOARDING
             !a.loggedIn || a.role != "PATIENT" -> Routes.LOGIN
             !a.consented -> Routes.CONSENT
             else -> Routes.PACKAGES
@@ -214,11 +229,59 @@ fun AppNav() {
             }
         },
     ) { innerPadding ->
+        val tabRoutes = remember {
+            setOf(Routes.PACKAGES, Routes.MY_BOOKINGS, Routes.ALERTS, Routes.PROFILE)
+        }
         NavHost(
             navController = nav,
             startDestination = start,
             modifier = Modifier.padding(innerPadding),
+            enterTransition = {
+                val fromTab = initialState.destination.route in tabRoutes
+                val toTab = targetState.destination.route in tabRoutes
+                if (fromTab && toTab) {
+                    fadeIn(tween(180))
+                } else {
+                    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeIn(tween(220))
+                }
+            },
+            exitTransition = {
+                val fromTab = initialState.destination.route in tabRoutes
+                val toTab = targetState.destination.route in tabRoutes
+                if (fromTab && toTab) {
+                    fadeOut(tween(140))
+                } else {
+                    slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } + fadeOut(tween(180))
+                }
+            },
+            popEnterTransition = {
+                val fromTab = initialState.destination.route in tabRoutes
+                val toTab = targetState.destination.route in tabRoutes
+                if (fromTab && toTab) {
+                    fadeIn(tween(180))
+                } else {
+                    slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } + fadeIn(tween(220))
+                }
+            },
+            popExitTransition = {
+                val fromTab = initialState.destination.route in tabRoutes
+                val toTab = targetState.destination.route in tabRoutes
+                if (fromTab && toTab) {
+                    fadeOut(tween(140))
+                } else {
+                    slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } + fadeOut(tween(180))
+                }
+            },
         ) {
+            composable(Routes.ONBOARDING) {
+                OnboardingScreen(
+                    onFinished = {
+                        nav.navigate(Routes.LOGIN) {
+                            popUpTo(Routes.ONBOARDING) { inclusive = true }
+                        }
+                    },
+                )
+            }
             composable(Routes.LOGIN) {
                 LoginScreen(auth) {
                     val a = auth.state.value
@@ -245,7 +308,7 @@ fun AppNav() {
                     onBack = { nav.popBackStack() },
                     onVerifyingPayment = { nav.navigate(Routes.VERIFYING_PAYMENT) },
                 ) {
-                    nav.navigate(Routes.STATUS) { popUpTo(Routes.PACKAGES) }
+                    nav.navigate(Routes.PAYMENT_SUCCESS) { popUpTo(Routes.PACKAGES) }
                 }
             }
             composable(Routes.STATUS) {
@@ -274,8 +337,16 @@ fun AppNav() {
                 VerifyingPaymentScreen(
                     vm = booking,
                     onRefresh = { booking.refreshOrVerifyKhalti() },
-                    onPaid = { nav.navigate(Routes.STATUS) { popUpTo(Routes.PACKAGES) } },
+                    onPaid = { nav.navigate(Routes.PAYMENT_SUCCESS) { popUpTo(Routes.PACKAGES) } },
                     onPaymentFailed = { nav.navigate(Routes.PAYMENT_FAILED) },
+                )
+            }
+            composable(Routes.PAYMENT_SUCCESS) {
+                com.example.m_nirog.ui.components.PeakSuccessScreen(
+                    title = stringResource(R.string.payment_confirmed_title),
+                    subtitle = stringResource(R.string.payment_confirmed_subtitle),
+                    primaryLabel = stringResource(R.string.track_pickup_status),
+                    onPrimary = { nav.navigate(Routes.STATUS) { popUpTo(Routes.PACKAGES) } },
                 )
             }
             composable(Routes.PAYMENT_FAILED) {
@@ -358,10 +429,24 @@ fun AppNav() {
                     bookingId = bookingId,
                     vm = reportVm,
                     onBack = { nav.popBackStack() },
-                    onDone = { _ ->
+                    onDone = { confirmed ->
                         booking.refresh()
-                        nav.popBackStack()
+                        if (confirmed) {
+                            nav.navigate(Routes.VERIFY_SUCCESS) {
+                                popUpTo(Routes.VERIFY_RESULTS) { inclusive = true }
+                            }
+                        } else {
+                            nav.popBackStack()
+                        }
                     },
+                )
+            }
+            composable(Routes.VERIFY_SUCCESS) {
+                com.example.m_nirog.ui.components.PeakSuccessScreen(
+                    title = stringResource(R.string.results_verified_title),
+                    subtitle = stringResource(R.string.results_verified_subtitle),
+                    primaryLabel = stringResource(R.string.back_to_booking_status),
+                    onPrimary = { nav.popBackStack() },
                 )
             }
             composable(
@@ -446,7 +531,16 @@ private fun BottomTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val tint = if (selected) NirogTokens.Primary else NirogTokens.SecondaryText
+    val tint by animateColorAsState(
+        targetValue = if (selected) NirogTokens.Primary else NirogTokens.SecondaryText,
+        animationSpec = tween(200),
+        label = "tabTint",
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) NirogTokens.MintSurface else Color.Transparent,
+        animationSpec = tween(200),
+        label = "tabPillBg",
+    )
     Column(
         modifier = modifier
             .clip(CircleShape)
@@ -458,7 +552,7 @@ private fun BottomTab(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (selected) NirogTokens.MintSurface else Color.Transparent)
+                .background(pillBg)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -472,11 +566,16 @@ private fun BottomTab(
                     tint = tint,
                     modifier = Modifier.size(20.dp),
                 )
-                if (badgeCount > 0) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = badgeCount > 0,
+                    enter = scaleIn(tween(180)) + fadeIn(tween(180)),
+                    exit = scaleOut(tween(140)) + fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 4.dp, y = (-3).dp),
+                ) {
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = 4.dp, y = (-3).dp)
                             .clip(CircleShape)
                             .background(NirogTokens.Urgent)
                             .border(1.5.dp, if (selected) NirogTokens.MintSurface else Color.White, CircleShape)

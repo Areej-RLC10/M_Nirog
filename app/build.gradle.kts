@@ -10,6 +10,27 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.isFile) f.inputStream().use(::load)
 }
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.isFile) f.inputStream().use(::load)
+}
+val releaseStorePath = (System.getenv("MNIROG_KEYSTORE_PATH")
+    ?: keystoreProps.getProperty("storeFile")
+    ?: "").trim()
+val releaseStoreFile = releaseStorePath.takeIf { it.isNotEmpty() }?.let { rootProject.file(it) }
+val releaseStorePassword = System.getenv("MNIROG_KEYSTORE_PASSWORD")
+    ?: keystoreProps.getProperty("storePassword")
+    ?: ""
+val releaseKeyAlias = System.getenv("MNIROG_KEY_ALIAS")
+    ?: keystoreProps.getProperty("keyAlias")
+    ?: ""
+val releaseKeyPassword = System.getenv("MNIROG_KEY_PASSWORD")
+    ?: keystoreProps.getProperty("keyPassword")
+    ?: ""
+val hasReleaseSigning = releaseStoreFile?.isFile == true &&
+    releaseStorePassword.isNotBlank() &&
+    releaseKeyAlias.isNotBlank() &&
+    releaseKeyPassword.isNotBlank()
 val debugBaseUrl = (providers.gradleProperty("MNIROG_BASE_URL").orNull
     ?: localProps.getProperty("mnirog.baseUrl")
     ?: "http://localhost:8085").trim().trimEnd('/')
@@ -50,11 +71,27 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
         }
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             optimization {
                 enable = true

@@ -11,9 +11,9 @@ object Database {
     private lateinit var dataSource: HikariDataSource
 
     fun init() {
-        val dbUrl = System.getenv("DATABASE_URL") ?: "jdbc:postgresql://localhost:5432/mnirog"
-        val dbUser = System.getenv("PGUSER") ?: System.getProperty("user.name")
-        val dbPass = System.getenv("PGPASSWORD") ?: ""
+        val dbUrl = ServerConfig.env("DATABASE_URL") ?: "jdbc:postgresql://localhost:5432/mnirog"
+        val dbUser = ServerConfig.env("PGUSER") ?: System.getProperty("user.name")
+        val dbPass = ServerConfig.env("PGPASSWORD") ?: ""
 
         val config = HikariConfig().apply {
             jdbcUrl = dbUrl

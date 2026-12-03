@@ -23,3 +23,10 @@ backend/.env
 uploads/
 backend/uploads/
 .kotlin/
+*.jks
+*.keystore
+*.p12
+keystore/
+keystore.properties
+firebase-service-account*.json
+*firebase-adminsdk*.json

@@ -93,4 +93,7 @@ object ServerConfig {
 
     val emailFrom: String
         get() = env("EMAIL_FROM") ?: "M-Nirog <noreply@mnirog.com>"
+
+    val googleApplicationCredentials: String?
+        get() = env("GOOGLE_APPLICATION_CREDENTIALS")
 }

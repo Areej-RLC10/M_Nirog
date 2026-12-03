@@ -227,10 +227,10 @@ private suspend fun dispatchFcmPush(
     category: String,
     notificationId: String? = null,
 ): Pair<Boolean, String> {
-    val credPath = System.getenv("GOOGLE_APPLICATION_CREDENTIALS")?.trim()?.takeIf { it.isNotBlank() }
+    val credPath = ServerConfig.googleApplicationCredentials
         ?: return false to "GOOGLE_APPLICATION_CREDENTIALS not set"
-    val credFile = File(credPath)
-    if (!credFile.exists()) return false to "Credentials file not found at $credPath"
+    val credFile = listOf(File(credPath), File("backend", credPath)).firstOrNull { it.isFile }
+        ?: return false to "Credentials file not found at $credPath"
 
     val saJson = notifJson.parseToJsonElement(credFile.readText()).jsonObject
     val projectId = saJson["project_id"]?.jsonPrimitive?.contentOrNull
@@ -392,10 +392,6 @@ fun Route.registerNotificationRoutes() {
     }
 
     post("/me/notifications/test") {
-        if (!ServerConfig.enableDevRoutes) {
-            call.respond(HttpStatusCode.NotFound, ErrorResponse("DEV_ROUTES_DISABLED", "Dev routes are disabled"))
-            return@post
-        }
         if (!ServerConfig.enableDevRoutes) {
             call.respond(HttpStatusCode.NotFound, ErrorResponse("DEV_ROUTES_DISABLED", "Dev routes are disabled"))
             return@post

@@ -21,8 +21,10 @@ import androidx.compose.ui.unit.dp
 import com.example.m_nirog.R
 import com.example.m_nirog.models.BookingStatus
 import com.example.m_nirog.models.isPaymentConfirmed
+import com.example.m_nirog.ui.components.AnimatedNprText
 import com.example.m_nirog.ui.components.BookingStepProgress
 import com.example.m_nirog.ui.components.ErrorText
+import com.example.m_nirog.ui.components.HoldCountdownCard
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.KhaltiWebViewDialog
 import com.example.m_nirog.ui.components.NirogIcons
@@ -91,24 +93,24 @@ fun OrderSummaryScreen(
             SummaryRow("Date", s.day?.label.orEmpty())
             SummaryRow("Slot", s.slot?.label.orEmpty())
             SummaryRow("Address", s.address)
-            SummaryRow("Total", s.selectedPackage?.priceLabel.orEmpty())
+            SummaryRow("Total") {
+                val pkg = s.selectedPackage
+                if (pkg != null) {
+                    AnimatedNprText(pricePaisa = pkg.pricePaisa)
+                } else {
+                    Text("", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
         ErrorText(s.error)
         when (booking?.status) {
             null -> PrimaryButton(stringResource(R.string.proceed_to_pay), vm::createBooking, loading = s.busy)
             BookingStatus.PENDING_PAYMENT -> {
-                InfoCard {
-                    Text(
-                        stringResource(R.string.slot_held_for, (holdLeft / 60).toInt(), (holdLeft % 60).toInt()),
-                        fontWeight = FontWeight.SemiBold,
-                        color = NirogTokens.Primary,
-                    )
-                    Text(
-                        stringResource(R.string.slot_hold_hint),
-                        color = NirogTokens.SecondaryText,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
+                HoldCountdownCard(
+                    heldText = stringResource(R.string.slot_held_for, (holdLeft / 60).toInt(), (holdLeft % 60).toInt()),
+                    holdLeftSeconds = holdLeft,
+                    hintText = stringResource(R.string.slot_hold_hint),
+                )
                 PrimaryButton(
                     text = "Pay with Khalti",
                     onClick = vm::payWithKhalti,

@@ -29,6 +29,7 @@ data class ReportDetail(
     val doctorNmcNumber: String? = null,
     val doctorNote: String? = null,
     val isUrgent: Boolean = false,
+    val verificationDeadlineMs: Long? = null,
 )
 
 data class BookingListItem(

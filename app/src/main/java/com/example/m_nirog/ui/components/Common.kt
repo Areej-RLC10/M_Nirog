@@ -20,7 +20,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.togetherWith
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.ui.text.TextStyle
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -81,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
@@ -877,9 +881,16 @@ fun BiomarkerRangeBar(
     val normalStart = ((low - minDisplay) / total).toFloat().coerceIn(0.05f, 0.45f)
     val normalEnd = ((high - minDisplay) / total).toFloat().coerceIn(0.55f, 0.95f)
     val targetFraction = ((numVal - minDisplay) / total).toFloat().coerceIn(0.03f, 0.97f)
+    var revealed by remember(valueText, refLowText, refHighText) { mutableStateOf(false) }
+    LaunchedEffect(valueText, refLowText, refHighText) { revealed = true }
+    val bandReveal by animateFloatAsState(
+        targetValue = if (revealed) 1f else 0f,
+        animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing),
+        label = "biomarkerBandReveal",
+    )
     val animatedFraction by animateFloatAsState(
-        targetValue = targetFraction,
-        animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing),
+        targetValue = if (revealed) targetFraction else 0.03f,
+        animationSpec = tween(durationMillis = 680, delayMillis = 60, easing = FastOutSlowInEasing),
         label = "biomarkerDot",
     )
     val dotColor = when {
@@ -910,11 +921,17 @@ fun BiomarkerRangeBar(
             drawRoundRect(
                 color = NirogTokens.SuccessContainer,
                 topLeft = Offset(w * normalStart, y),
-                size = Size(w * (normalEnd - normalStart), trackH),
+                size = Size(w * (normalEnd - normalStart) * bandReveal, trackH),
                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
             )
             val cx = (w * animatedFraction).coerceIn(7.dp.toPx(), w - 7.dp.toPx())
             val cy = size.height / 2f
+            drawRoundRect(
+                color = dotColor.copy(alpha = 0.28f),
+                topLeft = Offset(0f, y),
+                size = Size(cx.coerceAtLeast(trackH), trackH),
+                cornerRadius = r,
+            )
             drawCircle(color = Color.White, radius = 7.5.dp.toPx(), center = Offset(cx, cy))
             drawCircle(color = dotColor, radius = 5.5.dp.toPx(), center = Offset(cx, cy))
         }
@@ -992,6 +1009,7 @@ fun PeakSuccessScreen(
             InfoCard(containerColor = NirogTokens.HeroMint) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     HimalayanRidgeBackdrop(
+                        animateAmbient = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -1023,5 +1041,264 @@ fun SummaryRow(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
         Text(value, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+fun SummaryRow(label: String, valueContent: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        valueContent()
+    }
+}
+
+@Composable
+fun AnimatedNprText(
+    pricePaisa: Int,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodyMedium,
+    fontWeight: FontWeight? = FontWeight.SemiBold,
+    color: Color = Color.Unspecified,
+    startScale: Float = 0f,
+) {
+    val targetRupees = (pricePaisa / 100).coerceAtLeast(0)
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+    val initialRupees = (targetRupees * startScale).toInt().coerceAtLeast(0)
+    val animatedRupees by animateIntAsState(
+        targetValue = if (revealed) targetRupees else initialRupees,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "nprPrice",
+    )
+    Text(
+        text = "NPR ${"%,d".format(animatedRupees)}",
+        modifier = modifier,
+        style = style.copy(fontFeatureSettings = "tnum"),
+        fontWeight = fontWeight,
+        color = color,
+    )
+}
+
+@Composable
+fun AnimatedPricePill(
+    pricePaisa: Int,
+    containerColor: Color = NirogTokens.MintSurface,
+    contentColor: Color = NirogTokens.Primary,
+    startScale: Float = 0.55f,
+) {
+    Surface(
+        color = containerColor,
+        shape = CircleShape,
+    ) {
+        AnimatedNprText(
+            pricePaisa = pricePaisa,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            startScale = startScale,
+        )
+    }
+}
+
+@Composable
+fun HoldCountdownCard(
+    heldText: String,
+    holdLeftSeconds: Long,
+    hintText: String,
+    totalSeconds: Long = 15L * 60L,
+    modifier: Modifier = Modifier,
+) {
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { revealed = true }
+    val safeTotal = totalSeconds.coerceAtLeast(1L)
+    val targetFraction = (holdLeftSeconds.toFloat() / safeTotal.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (revealed) targetFraction else 0f,
+        animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+        label = "holdProgress",
+    )
+    val isUrgentWindow = holdLeftSeconds in 1L..120L
+    val accentColor by animateColorAsState(
+        targetValue = if (isUrgentWindow) NirogTokens.Warning else NirogTokens.Primary,
+        animationSpec = tween(300),
+        label = "holdAccent",
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (isUrgentWindow) NirogTokens.WarningContainer else NirogTokens.MintSurface,
+        animationSpec = tween(300),
+        label = "holdPillBg",
+    )
+    val mins = (holdLeftSeconds / 60L).toInt().coerceAtLeast(0)
+    val secs = (holdLeftSeconds % 60L).toInt().coerceAtLeast(0)
+    val clockLabel = "%d:%02d".format(mins, secs)
+
+    InfoCard(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = heldText,
+                fontWeight = FontWeight.SemiBold,
+                color = accentColor,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(color = pillBg, shape = CircleShape) {
+                AnimatedContent(
+                    targetState = clockLabel,
+                    modifier = Modifier.clipToBounds(),
+                    transitionSpec = {
+                        fadeIn(tween(durationMillis = 90, delayMillis = 60)) togetherWith
+                            fadeOut(tween(durationMillis = 60))
+                    },
+                    label = "holdClock",
+                ) { label ->
+                    Text(
+                        text = label,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor,
+                    )
+                }
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+        ) {
+            val r = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = NirogTokens.MintSurface,
+                size = size,
+                cornerRadius = r,
+            )
+            if (animatedFraction > 0f) {
+                drawRoundRect(
+                    color = accentColor,
+                    size = Size(size.width * animatedFraction, size.height),
+                    cornerRadius = r,
+                )
+            }
+        }
+        Text(
+            text = hintText,
+            style = MaterialTheme.typography.bodySmall,
+            color = NirogTokens.SecondaryText,
+        )
+    }
+}
+
+@Composable
+fun VerificationCountdownCard(
+    deadlineMs: Long?,
+    modifier: Modifier = Modifier,
+) {
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var revealed by remember { mutableStateOf(false) }
+    LaunchedEffect(deadlineMs) {
+        revealed = true
+        if (deadlineMs != null) {
+            while (true) {
+                nowMs = System.currentTimeMillis()
+                delay(1000L)
+            }
+        }
+    }
+    val windowMs = 72L * 3600_000L
+    val remainingMs = if (deadlineMs != null) (deadlineMs - nowMs).coerceAtLeast(0L) else windowMs
+    val targetFraction = (remainingMs.toFloat() / windowMs.toFloat()).coerceIn(0f, 1f)
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (revealed) targetFraction else 0f,
+        animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        label = "verifyProgress",
+    )
+    val totalSec = remainingMs / 1000L
+    val hours = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    val isUrgentWindow = deadlineMs != null && remainingMs in 1L..(6L * 3600_000L)
+    val accentColor by animateColorAsState(
+        targetValue = if (isUrgentWindow) NirogTokens.Warning else NirogTokens.Primary,
+        animationSpec = tween(300),
+        label = "verifyAccent",
+    )
+    val pillBg by animateColorAsState(
+        targetValue = if (isUrgentWindow) NirogTokens.WarningContainer else NirogTokens.MintSurface,
+        animationSpec = tween(300),
+        label = "verifyPillBg",
+    )
+    val badgeText = when {
+        deadlineMs == null -> "72h window"
+        remainingMs == 0L -> "Auto-forwarding"
+        else -> "%dh %02dm %02ds".format(hours, mins, secs)
+    }
+
+    InfoCard(modifier = modifier, containerColor = NirogTokens.HeroMint) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "72-hour verification window",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = NirogTokens.DeepText,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Surface(color = pillBg, shape = CircleShape) {
+                AnimatedContent(
+                    targetState = badgeText,
+                    modifier = Modifier.clipToBounds(),
+                    transitionSpec = {
+                        fadeIn(tween(durationMillis = 90, delayMillis = 60)) togetherWith
+                            fadeOut(tween(durationMillis = 60))
+                    },
+                    label = "verifyClock",
+                ) { label ->
+                    Text(
+                        text = label,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = accentColor,
+                    )
+                }
+            }
+        }
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp),
+        ) {
+            val r = CornerRadius(size.height / 2f, size.height / 2f)
+            drawRoundRect(
+                color = NirogTokens.MintSurface,
+                size = size,
+                cornerRadius = r,
+            )
+            if (animatedFraction > 0f) {
+                drawRoundRect(
+                    color = accentColor,
+                    size = Size(size.width * animatedFraction, size.height),
+                    cornerRadius = r,
+                )
+            }
+        }
+        Text(
+            text = "If you do nothing, results automatically go to the doctor after 72 hours.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NirogTokens.SecondaryText,
+        )
     }
 }

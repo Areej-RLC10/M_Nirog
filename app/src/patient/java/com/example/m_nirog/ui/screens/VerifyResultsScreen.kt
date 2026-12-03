@@ -35,6 +35,7 @@ import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SecondaryButton
+import com.example.m_nirog.ui.components.VerificationCountdownCard
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.ReportViewModel
 
@@ -125,11 +126,7 @@ fun VerifyResultsScreen(
             },
         )
         PrimaryButton("Confirm all values", onClick = vm::confirmAll, loading = s.busy)
-        Text(
-            "If you do nothing, results automatically go to the doctor after 72 hours.",
-            style = MaterialTheme.typography.bodySmall,
-            color = NirogTokens.SecondaryText,
-        )
+        VerificationCountdownCard(deadlineMs = s.report?.verificationDeadlineMs)
     }
 
     flagging?.let { item ->

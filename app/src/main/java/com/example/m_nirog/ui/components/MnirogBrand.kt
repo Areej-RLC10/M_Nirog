@@ -1,6 +1,14 @@
 package com.example.m_nirog.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -113,31 +121,73 @@ fun HimalayanRidgeBackdrop(
     modifier: Modifier = Modifier,
     backRidgeColor: Color = Color(0xFFD9EFE9),
     frontRidgeColor: Color = Color(0xFFC5E6DF),
+    animateAmbient: Boolean = false,
 ) {
+    val drift: Float
+    val glow: Float
+    if (animateAmbient) {
+        val transition = rememberInfiniteTransition(label = "himalayanAmbient")
+        drift = transition.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6800, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "ridgeDrift",
+        ).value
+        glow = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 5200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "ridgeGlow",
+        ).value
+    } else {
+        drift = 0f
+        glow = 0f
+    }
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
+        if (animateAmbient) {
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        NirogTokens.TealLight.copy(alpha = 0.05f + 0.05f * glow),
+                    ),
+                ),
+            )
+        }
+        val dxBack = w * 0.025f * drift
+        val dyBack = -h * 0.03f * drift
         val back = Path().apply {
-            moveTo(0f, h)
-            lineTo(0f, h * 0.62f)
-            lineTo(w * 0.18f, h * 0.34f)
-            lineTo(w * 0.36f, h * 0.58f)
-            lineTo(w * 0.58f, h * 0.22f)
-            lineTo(w * 0.80f, h * 0.52f)
-            lineTo(w, h * 0.30f)
-            lineTo(w, h)
+            moveTo(-w * 0.08f, h)
+            lineTo(-w * 0.08f, h * 0.64f + dyBack)
+            lineTo(w * 0.18f + dxBack, h * 0.34f + dyBack)
+            lineTo(w * 0.36f + dxBack, h * 0.58f + dyBack)
+            lineTo(w * 0.58f + dxBack, h * 0.22f + dyBack)
+            lineTo(w * 0.80f + dxBack, h * 0.52f + dyBack)
+            lineTo(w * 1.08f, h * 0.30f + dyBack)
+            lineTo(w * 1.08f, h)
             close()
         }
         drawPath(back, color = backRidgeColor)
 
+        val dxFront = -w * 0.035f * drift
+        val dyFront = h * 0.025f * drift
         val front = Path().apply {
-            moveTo(0f, h)
-            lineTo(0f, h * 0.78f)
-            lineTo(w * 0.28f, h * 0.50f)
-            lineTo(w * 0.46f, h * 0.70f)
-            lineTo(w * 0.74f, h * 0.38f)
-            lineTo(w, h * 0.68f)
-            lineTo(w, h)
+            moveTo(-w * 0.08f, h)
+            lineTo(-w * 0.08f, h * 0.80f + dyFront)
+            lineTo(w * 0.28f + dxFront, h * 0.50f + dyFront)
+            lineTo(w * 0.46f + dxFront, h * 0.70f + dyFront)
+            lineTo(w * 0.74f + dxFront, h * 0.38f + dyFront)
+            lineTo(w * 1.08f, h * 0.68f + dyFront)
+            lineTo(w * 1.08f, h)
             close()
         }
         drawPath(front, color = frontRidgeColor)

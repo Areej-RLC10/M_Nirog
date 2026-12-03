@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.core.NepalTime
+import com.example.m_nirog.ui.components.AnimatedPricePill
 import com.example.m_nirog.ui.components.BookingStepProgress
 import com.example.m_nirog.ui.components.EmptyStateCard
 import com.example.m_nirog.ui.components.ErrorText
@@ -134,7 +135,7 @@ fun PackagesScreen(vm: BookingViewModel, onSelect: () -> Unit) {
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.weight(1f),
                         )
-                        MetadataPill(pkg.priceLabel)
+                        AnimatedPricePill(pkg.pricePaisa)
                     }
                     Text(pkg.description, color = NirogTokens.SecondaryText)
                     FlowRow(

@@ -131,6 +131,7 @@ class ReportViewModel(app: Application) : AndroidViewModel(app) {
             doctorNmcNumber = o.optString("doctorNmcNumber").takeIf { it.isNotBlank() && !o.isNull("doctorNmcNumber") },
             doctorNote = o.optString("doctorNote").takeIf { it.isNotBlank() && !o.isNull("doctorNote") },
             isUrgent = o.optBoolean("isUrgent", false),
+            verificationDeadlineMs = if (o.isNull("verificationDeadlineMs")) null else o.optLong("verificationDeadlineMs", 0L).takeIf { it > 0L },
         )
     }
 

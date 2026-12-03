@@ -54,7 +54,9 @@ import com.example.m_nirog.models.BookingStatus
 import com.example.m_nirog.models.TimelineSteps
 import com.example.m_nirog.models.isFinal
 import com.example.m_nirog.models.timelineAnchor
+import com.example.m_nirog.ui.components.AnimatedNprText
 import com.example.m_nirog.ui.components.ErrorText
+import com.example.m_nirog.ui.components.HoldCountdownCard
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.KhaltiWebViewDialog
 import com.example.m_nirog.ui.components.MetadataPill
@@ -322,7 +324,7 @@ fun StatusScreen(
             }
             SummaryRow("Time slot", booking.slotLabel)
             SummaryRow("Address", booking.address)
-            SummaryRow("Total", "NPR ${"%,d".format(booking.pricePaisa / 100)}")
+            SummaryRow("Total") { AnimatedNprText(pricePaisa = booking.pricePaisa) }
             if (showReceiptAction) {
                 Row(
                     modifier = Modifier
@@ -350,18 +352,11 @@ fun StatusScreen(
         }
 
         if (status == BookingStatus.PENDING_PAYMENT) {
-            InfoCard {
-                Text(
-                    stringResource(R.string.slot_held_for, (holdLeft / 60).toInt(), (holdLeft % 60).toInt()),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    stringResource(R.string.slot_hold_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NirogTokens.SecondaryText,
-                )
-            }
+            HoldCountdownCard(
+                heldText = stringResource(R.string.slot_held_for, (holdLeft / 60).toInt(), (holdLeft % 60).toInt()),
+                holdLeftSeconds = holdLeft,
+                hintText = stringResource(R.string.slot_hold_hint),
+            )
             PrimaryButton(
                 text = "Pay with Khalti",
                 onClick = vm::payWithKhalti,
@@ -528,8 +523,8 @@ fun StatusScreen(
                             Text("Total paid", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
                             Text(booking.packageName, fontWeight = FontWeight.SemiBold)
                         }
-                        Text(
-                            "NPR ${"%,d".format(booking.pricePaisa / 100)}",
+                        AnimatedNprText(
+                            pricePaisa = booking.pricePaisa,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = NirogTokens.PrimaryDeep,

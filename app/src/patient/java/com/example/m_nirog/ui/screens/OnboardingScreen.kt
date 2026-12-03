@@ -1,6 +1,11 @@
 package com.example.m_nirog.ui.screens
 
+import androidx.compose.animation.animateColor
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -56,6 +62,25 @@ fun OnboardingScreen(
     val context = LocalContext.current
     val pagerState = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
+    val ambientTransition = rememberInfiniteTransition(label = "onboardingAmbient")
+    val skyTop by ambientTransition.animateColor(
+        initialValue = NirogTokens.HeroMint,
+        targetValue = Color(0xFFE5F6F1),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "onboardingSkyTop",
+    )
+    val skyBottom by ambientTransition.animateColor(
+        initialValue = Color(0xFFECF8F5),
+        targetValue = NirogTokens.HeroMint,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "onboardingSkyBottom",
+    )
 
     val slides = listOf(
         Triple(
@@ -122,9 +147,10 @@ fun OnboardingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(NirogTokens.CardRadius))
-                            .background(NirogTokens.HeroMint),
+                            .background(Brush.verticalGradient(listOf(skyTop, skyBottom))),
                     ) {
                         HimalayanRidgeBackdrop(
+                            animateAmbient = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(104.dp)

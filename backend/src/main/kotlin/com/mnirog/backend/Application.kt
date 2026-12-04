@@ -154,6 +154,7 @@ fun Application.module() {
                                         fastingHours = rs.getInt("fasting_hours"),
                                         description = rs.getString("description"),
                                         includedTests = rs.getString("included_tests").split("|").filter { it.isNotBlank() },
+                                        isActive = rs.getBoolean("is_active"),
                                     ),
                                 )
                             }
@@ -554,12 +555,13 @@ fun Application.module() {
                 val bookingId = UUID.randomUUID().toString()
 
                 val created = Database.transaction { conn ->
-                    val pkg = conn.prepareStatement("SELECT name, price_npr FROM packages WHERE id = ?").use { ps ->
+                    val pkg = conn.prepareStatement("SELECT name, price_npr, is_active FROM packages WHERE id = ?").use { ps ->
                         ps.setString(1, req.packageId)
                         ps.executeQuery().use { rs ->
-                            if (!rs.next()) null else rs.getString("name") to rs.getInt("price_npr")
+                            if (!rs.next()) null else Triple(rs.getString("name"), rs.getInt("price_npr"), rs.getBoolean("is_active"))
                         }
                     } ?: throw IllegalArgumentException("Package not found")
+                    if (!pkg.third) throw IllegalArgumentException("Package is currently unavailable")
 
                     val slot = conn.prepareStatement(
                         "SELECT date_iso, label, capacity, booked_count FROM slots WHERE id = ? FOR UPDATE",

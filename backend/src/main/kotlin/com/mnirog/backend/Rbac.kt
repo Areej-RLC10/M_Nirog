@@ -115,6 +115,22 @@ object RbacPolicy {
         return null
     }
 
+    fun canEditStaffUser(
+        actor: ActiveUser,
+        currentRole: UserRole,
+        targetIsOwner: Boolean,
+        nextRole: UserRole,
+    ): String? {
+        if (actor.role != UserRole.ADMIN) return "Admin access required."
+        if (currentRole == UserRole.PATIENT) return "Patient accounts cannot be edited here."
+        if (nextRole == UserRole.PATIENT) return "Cannot convert staff account to patient."
+        if (targetIsOwner && nextRole != UserRole.ADMIN) return "Owner account role cannot be changed."
+        if ((currentRole == UserRole.ADMIN || nextRole == UserRole.ADMIN) && !actor.isOwner) {
+            return "Only an owner account can modify admin accounts or assign admin role."
+        }
+        return null
+    }
+
     fun canToggleUserActive(
         actor: ActiveUser,
         targetUserId: String,

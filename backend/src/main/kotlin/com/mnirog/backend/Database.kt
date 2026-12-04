@@ -108,8 +108,10 @@ object Database {
                         price_npr INT NOT NULL,
                         fasting_hours INT NOT NULL,
                         description TEXT NOT NULL,
-                        included_tests TEXT NOT NULL
+                        included_tests TEXT NOT NULL,
+                        is_active BOOLEAN NOT NULL DEFAULT TRUE
                     );
+                    ALTER TABLE packages ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
                     CREATE TABLE IF NOT EXISTS slots (
                         id TEXT PRIMARY KEY,
                         city TEXT NOT NULL,

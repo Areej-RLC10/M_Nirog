@@ -31,6 +31,7 @@ data class AdminPackageItem(
     val fastingHours: Int,
     val description: String,
     val includedTests: List<String>,
+    val isActive: Boolean = true,
 )
 
 data class AdminUiState(
@@ -117,6 +118,25 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                 api.post("/admin/users", body)
             }.onSuccess {
                 _state.update { it.copy(message = "Staff account created.") }
+                loadAll()
+            }.onFailure { e ->
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+            }
+        }
+    }
+
+    fun editStaff(userId: String, fullName: String, role: String, city: String, nmcNumber: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, message = null) }
+            runCatching {
+                val body = JSONObject()
+                    .put("fullName", fullName.trim())
+                    .put("role", role.trim())
+                    .put("city", city.trim())
+                    .put("nmcNumber", nmcNumber.trim())
+                api.put("/admin/users/$userId", body)
+            }.onSuccess {
+                _state.update { it.copy(message = "Staff profile updated.") }
                 loadAll()
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
@@ -256,7 +276,16 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun savePackage(id: String, isNew: Boolean, name: String, priceNpr: Int, fastingHours: Int, description: String, testsRaw: String) {
+    fun savePackage(
+        id: String,
+        isNew: Boolean,
+        name: String,
+        priceNpr: Int,
+        fastingHours: Int,
+        description: String,
+        testsRaw: String,
+        isActive: Boolean = true,
+    ) {
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null, message = null) }
             runCatching {
@@ -268,6 +297,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                     .put("fastingHours", fastingHours)
                     .put("description", description.trim())
                     .put("includedTests", arr)
+                    .put("isActive", isActive)
                 if (isNew) {
                     body.put("id", id.trim())
                     api.post("/admin/packages", body)
@@ -276,6 +306,20 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }.onSuccess {
                 _state.update { it.copy(message = if (isNew) "Package created." else "Package updated.") }
+                loadAll()
+            }.onFailure { e ->
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+            }
+        }
+    }
+
+    fun togglePackageActive(packageId: String, nextActive: Boolean) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, message = null) }
+            runCatching {
+                api.post("/admin/packages/$packageId/status", JSONObject().put("active", nextActive))
+            }.onSuccess {
+                _state.update { it.copy(message = if (nextActive) "Package activated for patients." else "Package hidden from patients.") }
                 loadAll()
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
@@ -382,6 +426,7 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                     fastingHours = o.getInt("fastingHours"),
                     description = o.optString("description"),
                     includedTests = tests,
+                    isActive = o.optBoolean("isActive", true),
                 ),
             )
         }

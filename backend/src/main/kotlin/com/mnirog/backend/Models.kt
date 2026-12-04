@@ -89,6 +89,7 @@ data class PackageDto(
     val fastingHours: Int,
     val description: String,
     val includedTests: List<String>,
+    val isActive: Boolean = true,
 )
 
 @Serializable
@@ -470,6 +471,14 @@ data class CreateStaffUserRequest(
 )
 
 @Serializable
+data class UpdateStaffUserRequest(
+    val fullName: String,
+    val role: String,
+    val city: String = "",
+    val nmcNumber: String = "",
+)
+
+@Serializable
 data class ToggleUserActiveRequest(
     val active: Boolean,
     val reason: String = "",
@@ -529,6 +538,7 @@ data class AdminPackageUpdateRequest(
     val fastingHours: Int,
     val description: String,
     val includedTests: List<String>,
+    val isActive: Boolean = true,
 )
 
 @Serializable
@@ -539,6 +549,12 @@ data class AdminCreatePackageRequest(
     val fastingHours: Int,
     val description: String,
     val includedTests: List<String>,
+    val isActive: Boolean = true,
+)
+
+@Serializable
+data class TogglePackageStatusRequest(
+    val active: Boolean,
 )
 
 @Serializable

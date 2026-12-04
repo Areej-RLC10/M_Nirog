@@ -106,6 +106,54 @@ fun Route.registerAdminRoutes() {
         }
     }
 
+    put("/users/{id}") {
+        val actor = call.activeUser()
+        val targetId = call.parameters["id"]!!
+        val req = call.receive<UpdateStaffUserRequest>()
+        val nextRole = UserRole.fromString(req.role)
+        if (nextRole == null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("INVALID_ROLE", "Select a valid staff role."))
+            return@put
+        }
+        val fullName = req.fullName.trim()
+        if (fullName.isBlank()) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Full name is required."))
+            return@put
+        }
+        val nmc = if (nextRole == UserRole.DOCTOR) req.nmcNumber.trim() else ""
+        if (nextRole == UserRole.DOCTOR && (nmc.length < 3 || nmc.any { !it.isDigit() })) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("NMC_REQUIRED", "Valid numeric NMC number is required for Doctor accounts."))
+            return@put
+        }
+        val city = req.city.trim().uppercase().let { if (it in setOf("KTM", "PKR")) it else "" }
+        val now = System.currentTimeMillis()
+        val outcome = Database.transaction { conn ->
+            val row = conn.prepareStatement("SELECT role, is_owner FROM users WHERE id = ? FOR UPDATE").use { ps ->
+                ps.setString(1, targetId)
+                ps.executeQuery().use { rs -> if (!rs.next()) null else rs.getString("role") to rs.getBoolean("is_owner") }
+            } ?: return@transaction "NOT_FOUND" to null
+            val currentRole = UserRole.fromString(row.first) ?: UserRole.PATIENT
+            RbacPolicy.canEditStaffUser(actor, currentRole, row.second, nextRole)?.let { msg ->
+                return@transaction "FORBIDDEN" to msg
+            }
+            conn.prepareStatement("UPDATE users SET full_name = ?, role = ?, city = ?, nmc_number = ? WHERE id = ?").use { ps ->
+                ps.setString(1, fullName)
+                ps.setString(2, nextRole.name)
+                ps.setString(3, city)
+                ps.setString(4, nmc)
+                ps.setString(5, targetId)
+                ps.executeUpdate()
+            }
+            AuditService.log(conn, actor, "ADMIN_EDIT_STAFF", "USER", targetId, "Role=${nextRole.name}, City=$city", now = now)
+            "OK" to null
+        }
+        when (outcome.first) {
+            "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "User not found"))
+            "FORBIDDEN" -> call.respond(HttpStatusCode.Forbidden, ErrorResponse("FORBIDDEN", outcome.second!!))
+            else -> call.respond(loadAdminUser(targetId)!!)
+        }
+    }
+
     post("/users/{id}/status") {
         val actor = call.activeUser()
         val targetId = call.parameters["id"]!!
@@ -295,6 +343,9 @@ fun Route.registerAdminRoutes() {
                 ps.setString(1, bookingId)
                 ps.executeQuery().use { rs -> if (!rs.next()) null else Triple(rs.getString(1), rs.getString(2), rs.getString(3)) }
             } ?: return@transaction "NOT_FOUND" to null
+            if (booking.second in setOf("CANCELLED", "EXPIRED", "COMPLETED", "PENDING_PAYMENT")) {
+                return@transaction "INVALID_STATE" to null
+            }
             val picker = conn.prepareStatement("SELECT role, is_active, city FROM users WHERE id = ?").use { ps ->
                 ps.setString(1, pickerId)
                 ps.executeQuery().use { rs -> if (!rs.next()) null else Triple(rs.getString(1), rs.getBoolean(2), rs.getString(3)) }
@@ -327,6 +378,7 @@ fun Route.registerAdminRoutes() {
         }
         when (outcome.first) {
             "NOT_FOUND" -> call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Booking not found"))
+            "INVALID_STATE" -> call.respond(HttpStatusCode.Conflict, ErrorResponse("INVALID_STATE", "Cannot reassign a finished or unpaid booking."))
             "BAD_PICKER" -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("INVALID_PICKER", "Selected user is not an active picker."))
             "CITY_MISMATCH" -> call.respond(HttpStatusCode.BadRequest, ErrorResponse("CITY_MISMATCH", "Picker serves a different city."))
             else -> {
@@ -528,6 +580,7 @@ fun Route.registerAdminRoutes() {
                                     fastingHours = rs.getInt("fasting_hours"),
                                     description = rs.getString("description"),
                                     includedTests = rs.getString("included_tests").split("|").filter { it.isNotBlank() },
+                                    isActive = rs.getBoolean("is_active"),
                                 ),
                             )
                         }
@@ -554,7 +607,7 @@ fun Route.registerAdminRoutes() {
             }
             if (exists) return@transaction false
             conn.prepareStatement(
-                "INSERT INTO packages (id, name, price_npr, fasting_hours, description, included_tests) VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO packages (id, name, price_npr, fasting_hours, description, included_tests, is_active) VALUES (?, ?, ?, ?, ?, ?, ?)",
             ).use { ps ->
                 ps.setString(1, id)
                 ps.setString(2, req.name.trim())
@@ -562,6 +615,7 @@ fun Route.registerAdminRoutes() {
                 ps.setInt(4, req.fastingHours.coerceAtLeast(0))
                 ps.setString(5, req.description.trim())
                 ps.setString(6, testsJoined)
+                ps.setBoolean(7, req.isActive)
                 ps.executeUpdate()
             }
             AuditService.log(conn, actor, "ADMIN_CREATE_PACKAGE", "PACKAGE", id, req.name.trim())
@@ -572,7 +626,7 @@ fun Route.registerAdminRoutes() {
         } else {
             call.respond(
                 HttpStatusCode.Created,
-                PackageDto(id, req.name.trim(), req.priceNpr, req.priceNpr * 100, req.fastingHours.coerceAtLeast(0), req.description.trim(), testsJoined.split("|")),
+                PackageDto(id, req.name.trim(), req.priceNpr, req.priceNpr * 100, req.fastingHours.coerceAtLeast(0), req.description.trim(), testsJoined.split("|"), req.isActive),
             )
         }
     }
@@ -588,24 +642,66 @@ fun Route.registerAdminRoutes() {
         val testsJoined = req.includedTests.map { it.trim() }.filter { it.isNotBlank() }.joinToString("|")
         val updated = Database.transaction { conn ->
             val count = conn.prepareStatement(
-                "UPDATE packages SET name = ?, price_npr = ?, fasting_hours = ?, description = ?, included_tests = ? WHERE id = ?",
+                "UPDATE packages SET name = ?, price_npr = ?, fasting_hours = ?, description = ?, included_tests = ?, is_active = ? WHERE id = ?",
             ).use { ps ->
                 ps.setString(1, req.name.trim())
                 ps.setInt(2, req.priceNpr)
                 ps.setInt(3, req.fastingHours.coerceAtLeast(0))
                 ps.setString(4, req.description.trim())
                 ps.setString(5, testsJoined)
-                ps.setString(6, id)
+                ps.setBoolean(6, req.isActive)
+                ps.setString(7, id)
                 ps.executeUpdate()
             }
-            if (count > 0) AuditService.log(conn, actor, "ADMIN_UPDATE_PACKAGE", "PACKAGE", id, "Price=${req.priceNpr}")
+            if (count > 0) AuditService.log(conn, actor, "ADMIN_UPDATE_PACKAGE", "PACKAGE", id, "Price=${req.priceNpr}, Active=${req.isActive}")
             count > 0
         }
         if (!updated) {
             call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Package not found"))
         } else {
-            call.respond(PackageDto(id, req.name.trim(), req.priceNpr, req.priceNpr * 100, req.fastingHours.coerceAtLeast(0), req.description.trim(), testsJoined.split("|")))
+            call.respond(PackageDto(id, req.name.trim(), req.priceNpr, req.priceNpr * 100, req.fastingHours.coerceAtLeast(0), req.description.trim(), testsJoined.split("|"), req.isActive))
         }
+    }
+
+    post("/packages/{id}/status") {
+        val actor = call.activeUser()
+        val id = call.parameters["id"]!!
+        val req = call.receive<TogglePackageStatusRequest>()
+        val updated = Database.transaction { conn ->
+            val count = conn.prepareStatement("UPDATE packages SET is_active = ? WHERE id = ?").use { ps ->
+                ps.setBoolean(1, req.active)
+                ps.setString(2, id)
+                ps.executeUpdate()
+            }
+            if (count == 0) return@transaction null
+            AuditService.log(
+                conn = conn,
+                actor = actor,
+                action = if (req.active) "ADMIN_ACTIVATE_PACKAGE" else "ADMIN_DEACTIVATE_PACKAGE",
+                targetType = "PACKAGE",
+                targetId = id,
+                reason = if (req.active) "Enabled for patients" else "Hidden from patients",
+            )
+            conn.prepareStatement("SELECT * FROM packages WHERE id = ?").use { ps ->
+                ps.setString(1, id)
+                ps.executeQuery().use { rs ->
+                    if (!rs.next()) null else {
+                        val priceNpr = rs.getInt("price_npr")
+                        PackageDto(
+                            id = rs.getString("id"),
+                            name = rs.getString("name"),
+                            priceNpr = priceNpr,
+                            pricePaisa = priceNpr * 100,
+                            fastingHours = rs.getInt("fasting_hours"),
+                            description = rs.getString("description"),
+                            includedTests = rs.getString("included_tests").split("|").filter { it.isNotBlank() },
+                            isActive = rs.getBoolean("is_active"),
+                        )
+                    }
+                }
+            }
+        }
+        if (updated == null) call.respond(HttpStatusCode.NotFound, ErrorResponse("NOT_FOUND", "Package not found")) else call.respond(updated)
     }
 
     get("/slots") {
@@ -649,8 +745,8 @@ fun Route.registerAdminRoutes() {
         val actor = call.activeUser()
         val slotId = call.parameters["id"]!!
         val req = call.receive<AdminUpdateSlotRequest>()
-        if (req.capacity <= 0) {
-            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Capacity must be at least 1."))
+        if (req.capacity < 0) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Capacity cannot be negative."))
             return@put
         }
         val outcome = Database.transaction { conn ->

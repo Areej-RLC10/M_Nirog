@@ -11,7 +11,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.background
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -28,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
@@ -37,6 +40,8 @@ import androidx.compose.ui.window.Dialog
 import com.example.m_nirog.models.AdminBookingItem
 import com.example.m_nirog.models.AdminSlotItem
 import com.example.m_nirog.models.AdminUserItem
+import com.example.m_nirog.models.AdminRefundItem
+import com.example.m_nirog.ui.components.AnimatedNprText
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.InfoCard
 import com.example.m_nirog.ui.components.LoadingSkeletonCard
@@ -77,6 +82,8 @@ fun AdminScreen(
             TextButton(onClick = onSignOut) { Text("Sign out") }
         },
     ) {
+        AdminKpiSummaryCard(s)
+
         InfoCard(containerColor = NirogTokens.HeroMint) {
             Text("Operations Workspaces", fontWeight = FontWeight.Bold)
             Row(
@@ -152,8 +159,90 @@ fun AdminScreen(
 }
 
 @Composable
+private fun AdminKpiSummaryCard(s: AdminUiState) {
+    val activeBookings = s.bookings.count {
+        it.status !in setOf("COMPLETED", "CANCELLED", "EXPIRED", "PATIENT_NO_SHOW")
+    }
+    val settledNpr = s.bookings.filter { it.paymentStatus == "COMPLETED" }.sumOf { it.totalNpr }
+    val pendingRefunds = s.refunds.count { it.paymentStatus == "REFUND_REQUESTED" }
+    val unassignedPaid = s.bookings.count { it.status == "PAID" }
+
+    InfoCard {
+        Text("Operations Overview", fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            KpiTile(
+                label = "Active Queue",
+                valueText = "$activeBookings / ${s.bookings.size}",
+                modifier = Modifier.weight(1f),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(NirogTokens.SmallRadius))
+                    .background(NirogTokens.HeroMint)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("Paid Revenue", style = MaterialTheme.typography.labelSmall, color = NirogTokens.SecondaryText)
+                AnimatedNprText(
+                    pricePaisa = settledNpr * 100,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = NirogTokens.PrimaryDeep,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            KpiTile(
+                label = "Pending Refunds",
+                valueText = pendingRefunds.toString(),
+                highlight = pendingRefunds > 0,
+                modifier = Modifier.weight(1f),
+            )
+            KpiTile(
+                label = "Needs Picker",
+                valueText = unassignedPaid.toString(),
+                highlight = unassignedPaid > 0,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun KpiTile(
+    label: String,
+    valueText: String,
+    highlight: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(NirogTokens.SmallRadius))
+            .background(if (highlight) NirogTokens.MarigoldContainer else NirogTokens.HeroMint)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = NirogTokens.SecondaryText)
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (highlight) NirogTokens.Warning else NirogTokens.DeepText,
+        )
+    }
+}
+
+@Composable
 private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
     var showCreate by remember { mutableStateOf(false) }
+    var editTarget by remember { mutableStateOf<AdminUserItem?>(null) }
     var toggleTarget by remember { mutableStateOf<AdminUserItem?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
 
@@ -201,10 +290,23 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
                 }
             }
             SummaryRow("Phone", u.phone)
-            if (u.city.isNotBlank()) SummaryRow("City", u.city)
+            if (u.role != "PATIENT") SummaryRow("City", u.city.ifBlank { "All Cities" })
             if (u.nmcNumber.isNotBlank()) SummaryRow("NMC", u.nmcNumber)
+            val canEdit = u.role != "PATIENT" && (u.role != "ADMIN" || s.session.isOwner || u.id == s.session.userId)
             val canToggle = u.id != s.session.userId && !u.isOwner && (u.role != "ADMIN" || s.session.isOwner)
-            if (canToggle && u.role != "PATIENT") {
+            if (canEdit && canToggle) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SecondaryButton("Edit Details", { editTarget = u }, modifier = Modifier.weight(1f))
+                    SecondaryButton(
+                        text = if (u.isActive) "Deactivate" else "Reactivate",
+                        urgent = u.isActive,
+                        onClick = { toggleTarget = u },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            } else if (canEdit) {
+                SecondaryButton("Edit Details", { editTarget = u })
+            } else if (canToggle && u.role != "PATIENT") {
                 SecondaryButton(
                     text = if (u.isActive) "Deactivate Account" else "Reactivate Account",
                     urgent = u.isActive,
@@ -250,8 +352,12 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
                         shape = RoundedCornerShape(NirogTokens.InputRadius),
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        roles.forEach { r -> SelectionPill(r, role == r, { role = r }) }
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        roles.chunked(3).forEach { rowRoles ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                rowRoles.forEach { r -> SelectionPill(r, role == r, { role = r }) }
+                            }
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("KTM", "PKR", "").forEach { c ->
@@ -287,6 +393,73 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
         }
     }
 
+    editTarget?.let { target ->
+        var fullName by remember(target.id) { mutableStateOf(target.fullName) }
+        var role by remember(target.id) { mutableStateOf(target.role) }
+        var city by remember(target.id) { mutableStateOf(target.city) }
+        var nmc by remember(target.id) { mutableStateOf(target.nmcNumber) }
+        val canEditRole = !target.isOwner && (target.role != "ADMIN" || s.session.isOwner)
+        val roles = if (s.session.isOwner) listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR", "ADMIN") else listOf("PICKER", "DISPATCHER", "LAB", "DOCTOR")
+        val nmcTrim = nmc.trim()
+        val nmcInvalid = role == "DOCTOR" && (nmcTrim.length < 3 || nmcTrim.any { !it.isDigit() })
+
+        Dialog(onDismissRequest = { editTarget = null }) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Edit Staff User", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(target.phone, style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
+                    OutlinedTextField(
+                        fullName,
+                        { fullName = it },
+                        label = { Text("Full Name") },
+                        isError = fullName.isBlank(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(NirogTokens.InputRadius),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (canEditRole) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            roles.chunked(3).forEach { rowRoles ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowRoles.forEach { r -> SelectionPill(r, role == r, { role = r }) }
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("KTM", "PKR", "").forEach { c ->
+                            SelectionPill(c.ifBlank { "All" }, city == c, { city = c })
+                        }
+                    }
+                    if (role == "DOCTOR") {
+                        OutlinedTextField(
+                            nmc,
+                            { nmc = it },
+                            label = { Text("NMC Registration No.") },
+                            isError = nmcInvalid,
+                            supportingText = if (nmcInvalid) ({ Text("Enter numeric NMC number") }) else null,
+                            singleLine = true,
+                            shape = RoundedCornerShape(NirogTokens.InputRadius),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton("Cancel", { editTarget = null }, modifier = Modifier.weight(1f))
+                        PrimaryButton(
+                            text = "Save",
+                            enabled = fullName.isNotBlank() && !nmcInvalid,
+                            onClick = {
+                                vm.editStaff(target.id, fullName, role, city, nmc)
+                                editTarget = null
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     toggleTarget?.let { target ->
         var reason by remember { mutableStateOf("") }
         AlertDialog(
@@ -310,24 +483,47 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
     var reassignTarget by remember { mutableStateOf<AdminBookingItem?>(null) }
     var reasonTarget by remember { mutableStateOf<Pair<AdminBookingItem, String>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
+    var statusFilter by rememberSaveable { mutableStateOf("ALL") }
 
     SearchFilterBar(
         query = query,
         onQueryChange = { query = it },
-        placeholder = "Search bookings by patient, phone, or city",
+        placeholder = "Search by patient, phone, package, city, or ID",
     )
 
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SelectionPill("All", statusFilter == "ALL", { statusFilter = "ALL" })
+        SelectionPill("Needs Picker", statusFilter == "PAID", { statusFilter = "PAID" })
+        SelectionPill("Active", statusFilter == "ACTIVE", { statusFilter = "ACTIVE" })
+        SelectionPill("Completed", statusFilter == "COMPLETED", { statusFilter = "COMPLETED" })
+        SelectionPill("Cancelled / Issues", statusFilter == "ISSUES", { statusFilter = "ISSUES" })
+    }
+
     val q = query.trim().lowercase()
-    val filteredBookings = if (q.isEmpty()) {
-        s.bookings
-    } else {
-        s.bookings.filter { b ->
-            b.patientName.lowercase().contains(q) ||
-                b.patientPhone.lowercase().contains(q) ||
-                b.packageName.lowercase().contains(q) ||
-                b.city.lowercase().contains(q) ||
-                b.pickerName.orEmpty().lowercase().contains(q)
+    val filteredBookings = s.bookings.filter { b ->
+        val matchesStatus = when (statusFilter) {
+            "PAID" -> b.status == "PAID"
+            "ACTIVE" -> b.status !in setOf("COMPLETED", "CANCELLED", "EXPIRED", "PATIENT_NO_SHOW")
+            "COMPLETED" -> b.status == "COMPLETED"
+            "ISSUES" -> b.status in setOf("CANCELLED", "EXPIRED", "PATIENT_NO_SHOW", "RECOLLECTION_REQUIRED", "CORRECTION_REQUIRED")
+            else -> true
         }
+        val matchesQuery = q.isEmpty() ||
+            b.id.lowercase().contains(q) ||
+            b.patientName.lowercase().contains(q) ||
+            b.patientPhone.lowercase().contains(q) ||
+            b.packageName.lowercase().contains(q) ||
+            b.city.lowercase().contains(q) ||
+            b.addressLine.lowercase().contains(q) ||
+            b.pickerName.orEmpty().lowercase().contains(q)
+        matchesStatus && matchesQuery
+    }
+
+    if (filteredBookings.isEmpty()) {
+        InfoCard { Text("No matching bookings found.", color = NirogTokens.SecondaryText) }
     }
 
     filteredBookings.forEach { b ->
@@ -351,13 +547,18 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
             SummaryRow("Slot", "${b.city} · ${b.dateLabel} (${b.slotLabel})")
             if (!b.pickerName.isNullOrBlank()) SummaryRow("Picker", b.pickerName)
             if (!b.paymentStatus.isNullOrBlank()) SummaryRow("Payment", "${b.paymentProvider ?: ""} ${formatAdminLabel(b.paymentStatus.orEmpty())}".trim())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                SecondaryButton("Audited Report", { reportTarget = b }, modifier = Modifier.weight(1f))
-                SecondaryButton("Reassign", { reassignTarget = b }, modifier = Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                SecondaryButton("Force Recollect", { reasonTarget = b to "RECOLLECT" }, modifier = Modifier.weight(1f))
-                SecondaryButton("Cancel & Refund", { reasonTarget = b to "REFUND" }, urgent = true, modifier = Modifier.weight(1f))
+            val canOverride = b.status !in setOf("COMPLETED", "CANCELLED", "EXPIRED", "PENDING_PAYMENT")
+            if (canOverride) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SecondaryButton("Audited Report", { reportTarget = b }, modifier = Modifier.weight(1f))
+                    SecondaryButton("Reassign", { reassignTarget = b }, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    SecondaryButton("Force Recollect", { reasonTarget = b to "RECOLLECT" }, modifier = Modifier.weight(1f))
+                    SecondaryButton("Cancel & Refund", { reasonTarget = b to "REFUND" }, urgent = true, modifier = Modifier.weight(1f))
+                }
+            } else if (b.status != "PENDING_PAYMENT") {
+                SecondaryButton("Audited Report", { reportTarget = b })
             }
         }
     }
@@ -417,27 +618,94 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
 
 @Composable
 private fun AdminRefundsTab(s: AdminUiState, vm: AdminViewModel) {
-    if (s.refunds.isEmpty()) {
-        InfoCard { Text("No refund requests or settled refunds.", color = NirogTokens.SecondaryText) }
-        return
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("ALL") }
+    var settleTarget by remember { mutableStateOf<AdminRefundItem?>(null) }
+
+    SearchFilterBar(
+        query = query,
+        onQueryChange = { query = it },
+        placeholder = "Search refunds by patient, phone, pidx, or reason",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SelectionPill("All (${s.refunds.size})", filter == "ALL", { filter = "ALL" })
+        SelectionPill("Pending (${s.refunds.count { it.paymentStatus == "REFUND_REQUESTED" }})", filter == "PENDING", { filter = "PENDING" })
+        SelectionPill("Settled (${s.refunds.count { it.paymentStatus == "REFUNDED" }})", filter == "SETTLED", { filter = "SETTLED" })
     }
-    s.refunds.forEach { r ->
-        InfoCard {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(r.patientName, fontWeight = FontWeight.Bold)
-                MetadataPill(
-                    text = formatAdminLabel(r.paymentStatus),
-                    containerColor = if (r.paymentStatus == "REFUNDED") NirogTokens.SuccessContainer else NirogTokens.WarningContainer,
-                    contentColor = if (r.paymentStatus == "REFUNDED") NirogTokens.Success else NirogTokens.Warning,
-                )
-            }
-            SummaryRow("Package & Amount", "${r.packageName} · NPR ${r.amountPaisa / 100}")
-            SummaryRow("Provider", r.provider)
-            if (!r.refundReason.isNullOrBlank()) Text("Reason: ${r.refundReason}", style = MaterialTheme.typography.bodySmall)
-            if (r.paymentStatus == "REFUND_REQUESTED") {
-                PrimaryButton("Mark Refunded", onClick = { vm.settleRefund(r.paymentId, "Settled via admin console") }, loading = s.busy)
+
+    val q = query.trim().lowercase()
+    val filtered = s.refunds.filter { r ->
+        val matchesStatus = when (filter) {
+            "PENDING" -> r.paymentStatus == "REFUND_REQUESTED"
+            "SETTLED" -> r.paymentStatus == "REFUNDED"
+            else -> true
+        }
+        val matchesQuery = q.isEmpty() ||
+            r.patientName.lowercase().contains(q) ||
+            r.patientPhone.lowercase().contains(q) ||
+            r.packageName.lowercase().contains(q) ||
+            r.pidx.orEmpty().lowercase().contains(q) ||
+            r.refundReason.orEmpty().lowercase().contains(q)
+        matchesStatus && matchesQuery
+    }
+
+    if (filtered.isEmpty()) {
+        InfoCard { Text("No refund requests or settled refunds.", color = NirogTokens.SecondaryText) }
+    } else {
+        filtered.forEach { r ->
+            InfoCard {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(r.patientName, fontWeight = FontWeight.Bold)
+                    MetadataPill(
+                        text = formatAdminLabel(r.paymentStatus),
+                        containerColor = if (r.paymentStatus == "REFUNDED") NirogTokens.SuccessContainer else NirogTokens.WarningContainer,
+                        contentColor = if (r.paymentStatus == "REFUNDED") NirogTokens.Success else NirogTokens.Warning,
+                    )
+                }
+                SummaryRow("Package & Amount", "${r.packageName} · NPR ${r.amountPaisa / 100}")
+                SummaryRow("Provider", r.provider)
+                if (!r.pidx.isNullOrBlank()) SummaryRow("Khalti pidx", r.pidx)
+                if (!r.refundReason.isNullOrBlank()) Text("Reason / Ref: ${r.refundReason}", style = MaterialTheme.typography.bodySmall)
+                if (r.paymentStatus == "REFUND_REQUESTED") {
+                    PrimaryButton("Mark Refunded", onClick = { settleTarget = r }, loading = s.busy)
+                }
             }
         }
+    }
+
+    settleTarget?.let { r ->
+        var note by remember(r.paymentId) { mutableStateOf("Settled via Khalti portal") }
+        AlertDialog(
+            onDismissRequest = { settleTarget = null },
+            containerColor = NirogTokens.DialogSurface,
+            title = { Text("Confirm Refund Settlement", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${r.patientName} · NPR ${r.amountPaisa / 100}", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        label = { Text("Khalti / Bank Reference or Note") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = note.isNotBlank(),
+                    onClick = {
+                        vm.settleRefund(r.paymentId, note)
+                        settleTarget = null
+                    },
+                ) { Text("Mark Refunded") }
+            },
+            dismissButton = {
+                TextButton(onClick = { settleTarget = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -446,18 +714,45 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
     var editingPkg by remember { mutableStateOf<AdminPackageItem?>(null) }
     var creatingPkg by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<AdminSlotItem?>(null) }
+    var slotCityFilter by rememberSaveable { mutableStateOf("ALL") }
 
     PrimaryButton("+ Create Package", onClick = { creatingPkg = true })
     s.packages.forEach { pkg ->
         InfoCard {
-            SummaryRow(pkg.name, "NPR ${pkg.priceNpr}")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(pkg.name, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(end = 8.dp))
+                MetadataPill(
+                    text = if (pkg.isActive) "Active" else "Hidden",
+                    containerColor = if (pkg.isActive) NirogTokens.SuccessContainer else NirogTokens.MarigoldContainer,
+                    contentColor = if (pkg.isActive) NirogTokens.Success else NirogTokens.DeepText,
+                )
+            }
+            SummaryRow("Price", "NPR ${pkg.priceNpr}")
             Text("Fasting: ${pkg.fastingHours}h · ${pkg.includedTests.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
-            SecondaryButton("Edit Package", onClick = { editingPkg = pkg })
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                SecondaryButton("Edit", onClick = { editingPkg = pkg }, modifier = Modifier.weight(1f))
+                SecondaryButton(
+                    text = if (pkg.isActive) "Hide" else "Activate",
+                    urgent = pkg.isActive,
+                    onClick = { vm.togglePackageActive(pkg.id, !pkg.isActive) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 
     Text("Upcoming Slot Capacities", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-    s.slots.take(18).forEach { slot ->
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SelectionPill("All Cities", slotCityFilter == "ALL", { slotCityFilter = "ALL" })
+        SelectionPill("Kathmandu", slotCityFilter == "KTM", { slotCityFilter = "KTM" })
+        SelectionPill("Pokhara", slotCityFilter == "PKR", { slotCityFilter = "PKR" })
+    }
+    val filteredSlots = s.slots.filter { slotCityFilter == "ALL" || it.city == slotCityFilter }
+    filteredSlots.take(18).forEach { slot ->
         InfoCard {
             SummaryRow("${slot.city} · ${slot.dateIso} (${slot.label})", "${slot.bookedCount}/${slot.capacity} booked")
             SecondaryButton("Update Capacity", onClick = { editingSlot = slot })
@@ -472,6 +767,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         var fasting by remember(existing?.id) { mutableStateOf(existing?.fastingHours?.toString() ?: "8") }
         var desc by remember(existing?.id) { mutableStateOf(existing?.description.orEmpty()) }
         var tests by remember(existing?.id) { mutableStateOf(existing?.includedTests?.joinToString(", ").orEmpty()) }
+        var pkgActive by remember(existing?.id) { mutableStateOf(existing?.isActive ?: true) }
 
         Dialog(onDismissRequest = { creatingPkg = false; editingPkg = null }) {
             Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
@@ -485,10 +781,18 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
                     }
                     OutlinedTextField(desc, { desc = it }, label = { Text("Description") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(tests, { tests = it }, label = { Text("Tests (comma-separated)") }, modifier = Modifier.fillMaxWidth())
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Visible & bookable by patients", style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = pkgActive, onCheckedChange = { pkgActive = it })
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         SecondaryButton("Cancel", { creatingPkg = false; editingPkg = null }, modifier = Modifier.weight(1f))
                         PrimaryButton("Save", enabled = name.isNotBlank() && (price.toIntOrNull() ?: 0) > 0 && tests.isNotBlank(), onClick = {
-                            vm.savePackage(id, existing == null, name, price.toInt(), fasting.toIntOrNull() ?: 0, desc, tests)
+                            vm.savePackage(id, existing == null, name, price.toInt(), fasting.toIntOrNull() ?: 0, desc, tests, pkgActive)
                             creatingPkg = false; editingPkg = null
                         }, modifier = Modifier.weight(1f))
                     }
@@ -507,7 +811,7 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
                 OutlinedTextField(cap, { cap = it.filter(Char::isDigit) }, label = { Text("Capacity (min ${slot.bookedCount})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             },
             confirmButton = {
-                TextButton(enabled = (cap.toIntOrNull() ?: 0) >= slot.bookedCount.coerceAtLeast(1), onClick = {
+                TextButton(enabled = (cap.toIntOrNull() ?: -1) >= slot.bookedCount, onClick = {
                     vm.updateSlotCapacity(slot.id, cap.toInt())
                     editingSlot = null
                 }) { Text("Save") }
@@ -520,11 +824,49 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
 @Composable
 private fun AdminAuditTab(s: AdminUiState) {
     val fmt = remember { SimpleDateFormat("dd MMM HH:mm", Locale.US) }
-    if (s.auditLogs.isEmpty()) {
-        InfoCard { Text("No audit events recorded yet.", color = NirogTokens.SecondaryText) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var category by rememberSaveable { mutableStateOf("ALL") }
+
+    SearchFilterBar(
+        query = query,
+        onQueryChange = { query = it },
+        placeholder = "Search logs by action, actor, target, or reason",
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        SelectionPill("All", category == "ALL", { category = "ALL" })
+        SelectionPill("Staff", category == "USER", { category = "USER" })
+        SelectionPill("Bookings", category == "BOOKING", { category = "BOOKING" })
+        SelectionPill("Refunds", category == "PAYMENT", { category = "PAYMENT" })
+        SelectionPill("Catalog", category == "CATALOG", { category = "CATALOG" })
+    }
+
+    val q = query.trim().lowercase()
+    val filteredLogs = s.auditLogs.filter { log ->
+        val matchesCategory = when (category) {
+            "USER" -> log.targetType == "USER"
+            "BOOKING" -> log.targetType in setOf("BOOKING", "REPORT")
+            "PAYMENT" -> log.targetType == "PAYMENT" || "REFUND" in log.action
+            "CATALOG" -> log.targetType in setOf("PACKAGE", "SLOT")
+            else -> true
+        }
+        val matchesQuery = q.isEmpty() ||
+            log.action.lowercase().contains(q) ||
+            log.actorName.orEmpty().lowercase().contains(q) ||
+            log.actorRole.lowercase().contains(q) ||
+            log.targetType.lowercase().contains(q) ||
+            log.targetId.lowercase().contains(q) ||
+            log.reason.lowercase().contains(q)
+        matchesCategory && matchesQuery
+    }
+
+    if (filteredLogs.isEmpty()) {
+        InfoCard { Text("No matching audit events found.", color = NirogTokens.SecondaryText) }
         return
     }
-    s.auditLogs.forEach { log ->
+    filteredLogs.forEach { log ->
         InfoCard {
             Row(
                 modifier = Modifier.fillMaxWidth(),

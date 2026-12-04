@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.example.m_nirog.ui.components.StaffLiveSyncEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,6 +66,7 @@ fun DispatcherScreen(
     var recollectTarget by remember { mutableStateOf<DispatcherBooking?>(null) }
 
     LaunchedEffect(Unit) { vm.load() }
+    StaffLiveSyncEffect { vm.load(silent = true) }
 
     NirogScaffold(
         title = "Dispatch Console",

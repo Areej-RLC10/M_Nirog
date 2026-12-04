@@ -774,6 +774,105 @@ fun Route.registerAdminRoutes() {
         }
     }
 
+    post("/slots/close-day") {
+        val actor = call.activeUser()
+        val req = call.receive<AdminCloseDayRequest>()
+        val date = runCatching { LocalDate.parse(req.dateIso.trim()) }.getOrNull()
+        if (date == null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Enter a valid date (YYYY-MM-DD)."))
+            return@post
+        }
+        val dateIso = date.toString()
+        val cityNorm = req.city.trim().uppercase()
+        val cities = when (cityNorm) {
+            "KTM" -> listOf("KTM")
+            "PKR" -> listOf("PKR")
+            else -> listOf("KTM", "PKR")
+        }
+        val labels = listOf("07:00-09:00", "09:00-11:00", "11:00-13:00")
+        val reason = req.reason.trim().ifBlank { "Holiday / day closed" }
+        val updatedCount = Database.transaction { conn ->
+            var count = 0
+            for (city in cities) {
+                for (label in labels) {
+                    val slotId = "${city}_${dateIso}_${label}"
+                    conn.prepareStatement(
+                        "INSERT INTO slots (id, city, date_iso, label, capacity, booked_count) VALUES (?, ?, ?, ?, 0, 0) ON CONFLICT (city, date_iso, label) DO NOTHING",
+                    ).use { ps ->
+                        ps.setString(1, slotId)
+                        ps.setString(2, city)
+                        ps.setString(3, dateIso)
+                        ps.setString(4, label)
+                        ps.executeUpdate()
+                    }
+                    conn.prepareStatement(
+                        "UPDATE slots SET capacity = booked_count WHERE city = ? AND date_iso = ? AND label = ?",
+                    ).use { ps ->
+                        ps.setString(1, city)
+                        ps.setString(2, dateIso)
+                        ps.setString(3, label)
+                        count += ps.executeUpdate()
+                    }
+                }
+            }
+            AuditService.log(conn, actor, "ADMIN_CLOSE_DAY", "SLOT", "${dateIso}_${cityNorm.ifBlank { "ALL" }}", reason)
+            count
+        }
+        call.respond(AdminCloseDayResponse(updated = updatedCount, dateIso = dateIso))
+    }
+
+    post("/slots/generate") {
+        val actor = call.activeUser()
+        val req = call.receive<AdminGenerateSlotsRequest>()
+        val startDate = if (req.startDateIso.isBlank()) {
+            LocalDate.now(ZoneId.of("Asia/Kathmandu")).plusDays(1)
+        } else {
+            runCatching { LocalDate.parse(req.startDateIso.trim()) }.getOrNull()
+        }
+        if (startDate == null) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Enter a valid start date (YYYY-MM-DD)."))
+            return@post
+        }
+        if (req.days !in 1..30) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Days must be between 1 and 30."))
+            return@post
+        }
+        if (req.capacity !in 1..50) {
+            call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Capacity must be between 1 and 50."))
+            return@post
+        }
+        val cityNorm = req.city.trim().uppercase()
+        val cities = when (cityNorm) {
+            "KTM" -> listOf("KTM")
+            "PKR" -> listOf("PKR")
+            else -> listOf("KTM", "PKR")
+        }
+        val labels = listOf("07:00-09:00", "09:00-11:00", "11:00-13:00")
+        val createdCount = Database.transaction { conn ->
+            var created = 0
+            conn.prepareStatement(
+                "INSERT INTO slots (id, city, date_iso, label, capacity, booked_count) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (city, date_iso, label) DO NOTHING",
+            ).use { ps ->
+                for (day in 0 until req.days) {
+                    val dateIso = startDate.plusDays(day.toLong()).toString()
+                    for (city in cities) {
+                        for (label in labels) {
+                            ps.setString(1, "${city}_${dateIso}_${label}")
+                            ps.setString(2, city)
+                            ps.setString(3, dateIso)
+                            ps.setString(4, label)
+                            ps.setInt(5, req.capacity)
+                            created += ps.executeUpdate()
+                        }
+                    }
+                }
+            }
+            AuditService.log(conn, actor, "ADMIN_GENERATE_SLOTS", "SLOT", "${startDate}_${req.days}d", "City=${cityNorm.ifBlank { "ALL" }}, Cap=${req.capacity}")
+            created
+        }
+        call.respond(AdminGenerateSlotsResponse(created = createdCount, startDateIso = startDate.toString(), days = req.days))
+    }
+
     get("/audit-logs") {
         val actionFilter = call.request.queryParameters["action"]?.trim()?.uppercase().orEmpty()
         val items = Database.useConnection { conn ->

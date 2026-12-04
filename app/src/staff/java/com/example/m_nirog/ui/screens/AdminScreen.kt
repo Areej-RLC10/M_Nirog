@@ -32,6 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -52,12 +56,15 @@ import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SearchFilterBar
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.SelectionPill
+import androidx.core.content.FileProvider
+import com.example.m_nirog.ui.components.StaffLiveSyncEffect
 import com.example.m_nirog.ui.components.StaffPdfViewerDialog
 import com.example.m_nirog.ui.components.SummaryRow
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.AdminPackageItem
 import com.example.m_nirog.ui.viewmodels.AdminUiState
 import com.example.m_nirog.ui.viewmodels.AdminViewModel
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +79,7 @@ fun AdminScreen(
     var tab by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) { vm.loadAll() }
+    StaffLiveSyncEffect { vm.loadAll(silent = true) }
 
     NirogScaffold(
         title = "Admin Control",
@@ -479,11 +487,13 @@ private fun AdminStaffTab(s: AdminUiState, vm: AdminViewModel) {
 
 @Composable
 private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
+    val context = LocalContext.current
     var reportTarget by remember { mutableStateOf<AdminBookingItem?>(null) }
     var reassignTarget by remember { mutableStateOf<AdminBookingItem?>(null) }
     var reasonTarget by remember { mutableStateOf<Pair<AdminBookingItem, String>?>(null) }
     var query by rememberSaveable { mutableStateOf("") }
     var statusFilter by rememberSaveable { mutableStateOf("ALL") }
+    var cityFilter by rememberSaveable { mutableStateOf("ALL") }
 
     SearchFilterBar(
         query = query,
@@ -502,6 +512,12 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
         SelectionPill("Cancelled / Issues", statusFilter == "ISSUES", { statusFilter = "ISSUES" })
     }
 
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SelectionPill("All Cities", cityFilter == "ALL", { cityFilter = "ALL" })
+        SelectionPill("Kathmandu", cityFilter == "KTM", { cityFilter = "KTM" })
+        SelectionPill("Pokhara", cityFilter == "PKR", { cityFilter = "PKR" })
+    }
+
     val q = query.trim().lowercase()
     val filteredBookings = s.bookings.filter { b ->
         val matchesStatus = when (statusFilter) {
@@ -511,6 +527,7 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
             "ISSUES" -> b.status in setOf("CANCELLED", "EXPIRED", "PATIENT_NO_SHOW", "RECOLLECTION_REQUIRED", "CORRECTION_REQUIRED")
             else -> true
         }
+        val matchesCity = cityFilter == "ALL" || b.city.equals(cityFilter, ignoreCase = true)
         val matchesQuery = q.isEmpty() ||
             b.id.lowercase().contains(q) ||
             b.patientName.lowercase().contains(q) ||
@@ -519,8 +536,13 @@ private fun AdminBookingsTab(s: AdminUiState, vm: AdminViewModel) {
             b.city.lowercase().contains(q) ||
             b.addressLine.lowercase().contains(q) ||
             b.pickerName.orEmpty().lowercase().contains(q)
-        matchesStatus && matchesQuery
+        matchesStatus && matchesCity && matchesQuery
     }
+
+    SecondaryButton(
+        text = "Export CSV (${filteredBookings.size})",
+        onClick = { exportBookingsCsv(context, filteredBookings) },
+    )
 
     if (filteredBookings.isEmpty()) {
         InfoCard { Text("No matching bookings found.", color = NirogTokens.SecondaryText) }
@@ -717,6 +739,8 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
     var slotCityFilter by rememberSaveable { mutableStateOf("ALL") }
     var slotQuery by rememberSaveable { mutableStateOf("") }
     var showAllSlots by rememberSaveable { mutableStateOf(false) }
+    var showCloseDayDialog by remember { mutableStateOf(false) }
+    var showGenerateSlotsDialog by remember { mutableStateOf(false) }
 
     PrimaryButton("+ Create Package", onClick = { creatingPkg = true })
     s.packages.forEach { pkg ->
@@ -748,6 +772,19 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
     }
 
     Text("Upcoming Slot Capacities", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        SecondaryButton(
+            text = "Close Full Day",
+            urgent = true,
+            onClick = { showCloseDayDialog = true },
+            modifier = Modifier.weight(1f),
+        )
+        SecondaryButton(
+            text = "Generate Slots",
+            onClick = { showGenerateSlotsDialog = true },
+            modifier = Modifier.weight(1f),
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SelectionPill("All Cities", slotCityFilter == "ALL", { slotCityFilter = "ALL" })
         SelectionPill("Kathmandu", slotCityFilter == "KTM", { slotCityFilter = "KTM" })
@@ -852,6 +889,158 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
             dismissButton = { TextButton(onClick = { editingSlot = null }) { Text("Cancel") } },
         )
     }
+
+    if (showCloseDayDialog) {
+        val tomorrowIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() + 86_400_000L)) }
+        var dateIso by remember { mutableStateOf(tomorrowIso) }
+        var dayCity by remember { mutableStateOf("ALL") }
+        var reason by remember { mutableStateOf("Public holiday") }
+        val dateValid = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(dateIso.trim())
+        Dialog(onDismissRequest = { showCloseDayDialog = false }) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Close Full Day / Holiday", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Closes all 3 time windows for that date (existing bookings stay intact).", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
+                    OutlinedTextField(
+                        dateIso,
+                        { dateIso = it },
+                        label = { Text("Date (YYYY-MM-DD)") },
+                        isError = !dateValid,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectionPill("All Cities", dayCity == "ALL", { dayCity = "ALL" })
+                        SelectionPill("KTM", dayCity == "KTM", { dayCity = "KTM" })
+                        SelectionPill("PKR", dayCity == "PKR", { dayCity = "PKR" })
+                    }
+                    OutlinedTextField(
+                        reason,
+                        { reason = it },
+                        label = { Text("Audit Reason") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton("Cancel", { showCloseDayDialog = false }, modifier = Modifier.weight(1f))
+                        PrimaryButton(
+                            text = "Close Day",
+                            enabled = dateValid && reason.isNotBlank(),
+                            onClick = {
+                                vm.closeDaySlots(dateIso, dayCity, reason)
+                                showCloseDayDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showGenerateSlotsDialog) {
+        val tomorrowIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() + 86_400_000L)) }
+        var startDateIso by remember { mutableStateOf(tomorrowIso) }
+        var daysStr by remember { mutableStateOf("14") }
+        var capStr by remember { mutableStateOf("6") }
+        var genCity by remember { mutableStateOf("ALL") }
+        val dateValid = Regex("^[0-9]{4}-[0-9]{2}-[0-9]{2}$").matches(startDateIso.trim())
+        val daysVal = daysStr.toIntOrNull() ?: 0
+        val capVal = capStr.toIntOrNull() ?: 0
+        Dialog(onDismissRequest = { showGenerateSlotsDialog = false }) {
+            Surface(shape = RoundedCornerShape(NirogTokens.DialogRadius), color = NirogTokens.DialogSurface) {
+                Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Generate Upcoming Slots", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Adds missing slots only; closed or edited slots are preserved.", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
+                    OutlinedTextField(
+                        startDateIso,
+                        { startDateIso = it },
+                        label = { Text("Start Date (YYYY-MM-DD)") },
+                        isError = !dateValid,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            daysStr,
+                            { daysStr = it.filter(Char::isDigit) },
+                            label = { Text("Days (1-30)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = daysVal !in 1..30,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            capStr,
+                            { capStr = it.filter(Char::isDigit) },
+                            label = { Text("Capacity") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            isError = capVal !in 1..50,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectionPill("All Cities", genCity == "ALL", { genCity = "ALL" })
+                        SelectionPill("KTM", genCity == "KTM", { genCity = "KTM" })
+                        SelectionPill("PKR", genCity == "PKR", { genCity = "PKR" })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        SecondaryButton("Cancel", { showGenerateSlotsDialog = false }, modifier = Modifier.weight(1f))
+                        PrimaryButton(
+                            text = "Generate",
+                            enabled = dateValid && daysVal in 1..30 && capVal in 1..50,
+                            onClick = {
+                                vm.generateSlots(startDateIso, daysVal, capVal, genCity)
+                                showGenerateSlotsDialog = false
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun exportBookingsCsv(context: Context, bookings: List<AdminBookingItem>) {
+    if (bookings.isEmpty()) {
+        Toast.makeText(context, "No matching bookings to export.", Toast.LENGTH_SHORT).show()
+        return
+    }
+    val quoteChar = '"'
+    fun csvCell(value: String): String = "$quoteChar${value.replace(quoteChar.toString(), "$quoteChar$quoteChar")}$quoteChar"
+    val sb = StringBuilder()
+    sb.appendLine("Booking ID,Patient Name,Phone,Package,City,Date,Time Slot,Address,Total NPR,Status,Picker,Payment Provider,Payment Status,Recollections")
+    bookings.forEach { b ->
+        sb.appendLine(
+            listOf(
+                b.id,
+                b.patientName,
+                b.patientPhone,
+                b.packageName,
+                b.city,
+                b.dateLabel,
+                b.slotLabel,
+                b.addressLine,
+                b.totalNpr.toString(),
+                b.status,
+                b.pickerName.orEmpty(),
+                b.paymentProvider.orEmpty(),
+                b.paymentStatus.orEmpty(),
+                b.recollectionCount.toString(),
+            ).joinToString(",") { csvCell(it) },
+        )
+    }
+    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    val file = File(context.cacheDir, "mnirog_bookings_$stamp.csv")
+    file.writeText(sb.toString())
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val share = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_SUBJECT, "M-Nirog Bookings Export")
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(share, "Export Bookings CSV"))
 }
 
 @Composable

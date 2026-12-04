@@ -18,6 +18,7 @@ class NirogFirebaseMessagingService : FirebaseMessagingService() {
         val category = message.data["category"] ?: "GENERAL"
         val bookingId = message.data["bookingId"]
         val notificationId = message.data["notificationId"]
+        NirogLiveSync.notifyChanged(category)
         NirogNotifications.showNotification(
             context = applicationContext,
             title = title,

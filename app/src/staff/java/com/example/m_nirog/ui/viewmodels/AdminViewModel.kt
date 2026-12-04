@@ -60,9 +60,9 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(AdminUiState())
     val state: StateFlow<AdminUiState> = _state.asStateFlow()
 
-    fun loadAll() {
+    fun loadAll(silent: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!silent) _state.update { it.copy(busy = true, error = null) }
             runCatching {
                 val sessObj = JSONObject(api.get("/me/session"))
                 val session = StaffSessionInfo(
@@ -96,11 +96,11 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                         slots = slots,
                         auditLogs = logAndPickers.first,
                         activePickers = logAndPickers.second,
-                        busy = false,
+                        busy = if (silent) it.busy else false,
                     )
                 }
             }.onFailure { e ->
-                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+                if (!silent) _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
         }
     }
@@ -334,6 +334,45 @@ class AdminViewModel(app: Application) : AndroidViewModel(app) {
                 api.put("/admin/slots/$slotId", JSONObject().put("capacity", capacity))
             }.onSuccess {
                 _state.update { it.copy(message = "Slot capacity updated.") }
+                loadAll()
+            }.onFailure { e ->
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+            }
+        }
+    }
+
+    fun closeDaySlots(dateIso: String, city: String, reason: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, message = null) }
+            runCatching {
+                val body = JSONObject()
+                    .put("dateIso", dateIso.trim())
+                    .put("city", city.trim())
+                    .put("reason", reason.trim())
+                JSONObject(api.post("/admin/slots/close-day", body))
+            }.onSuccess { res ->
+                val count = res.optInt("updated", 0)
+                _state.update { it.copy(message = "Closed $count slots for ${res.optString("dateIso", dateIso)}.") }
+                loadAll()
+            }.onFailure { e ->
+                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+            }
+        }
+    }
+
+    fun generateSlots(startDateIso: String, days: Int, capacity: Int, city: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, message = null) }
+            runCatching {
+                val body = JSONObject()
+                    .put("startDateIso", startDateIso.trim())
+                    .put("days", days)
+                    .put("capacity", capacity)
+                    .put("city", city.trim())
+                JSONObject(api.post("/admin/slots/generate", body))
+            }.onSuccess { res ->
+                val created = res.optInt("created", 0)
+                _state.update { it.copy(message = "Generated $created new slots starting ${res.optString("startDateIso", startDateIso)}.") }
                 loadAll()
             }.onFailure { e ->
                 _state.update { it.copy(busy = false, error = e.friendlyMessage()) }

@@ -69,16 +69,16 @@ internal class PickerController(
     private val _state = MutableStateFlow(PickerUiState())
     val state: StateFlow<PickerUiState> = _state.asStateFlow()
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         if (!isStaffSession()) {
             _state.update { it.copy(pickups = demoPickups(), liveMode = false, error = null) }
             return
         }
         scope.launch {
-            _state.update { it.copy(busy = true, liveMode = true, error = null) }
+            if (!silent) _state.update { it.copy(busy = true, liveMode = true, error = null) }
             runCatching { parseList(JSONArray(api.get("/picker/pickups"))) }
-                .onSuccess { list -> _state.update { it.copy(pickups = list, busy = false, liveMode = true) } }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.friendlyMessage()) } }
+                .onSuccess { list -> _state.update { it.copy(pickups = list, busy = if (silent) it.busy else false, liveMode = true) } }
+                .onFailure { e -> if (!silent) _state.update { it.copy(busy = false, error = e.friendlyMessage()) } }
         }
     }
 
@@ -271,7 +271,7 @@ class PickerViewModel(app: Application) : AndroidViewModel(app) {
 
     val state: StateFlow<PickerUiState> = controller.state
 
-    fun load() = controller.load()
+    fun load(silent: Boolean = false) = controller.load(silent)
     fun assignPaidBookings() = controller.assignPaidBookings()
     fun markArrived(pickupId: String) = controller.markArrived(pickupId)
     fun devCompleteWait(pickupId: String) = controller.devCompleteWait(pickupId)

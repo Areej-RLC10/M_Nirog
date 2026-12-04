@@ -47,17 +47,17 @@ class DispatcherViewModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!silent) _state.update { it.copy(busy = true, error = null) }
             runCatching {
                 val city = _state.value.selectedCity
                 val query = if (city.isBlank()) "" else "?city=$city"
                 parseOverview(JSONObject(api.get("/dispatcher/overview$query")))
             }.onSuccess { ov ->
-                _state.update { it.copy(overview = ov, busy = false) }
+                _state.update { it.copy(overview = ov, busy = if (silent) it.busy else false) }
             }.onFailure { e ->
-                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+                if (!silent) _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
         }
     }

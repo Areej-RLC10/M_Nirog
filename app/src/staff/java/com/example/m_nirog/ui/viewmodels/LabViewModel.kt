@@ -40,12 +40,12 @@ class LabViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(LabUiState())
     val state: StateFlow<LabUiState> = _state.asStateFlow()
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!silent) _state.update { it.copy(busy = true, error = null) }
             runCatching { parseQueue(JSONArray(api.get("/lab/queue"))) }
-                .onSuccess { list -> _state.update { it.copy(queue = list, busy = false) } }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.friendlyMessage()) } }
+                .onSuccess { list -> _state.update { it.copy(queue = list, busy = if (silent) it.busy else false) } }
+                .onFailure { e -> if (!silent) _state.update { it.copy(busy = false, error = e.friendlyMessage()) } }
         }
     }
 

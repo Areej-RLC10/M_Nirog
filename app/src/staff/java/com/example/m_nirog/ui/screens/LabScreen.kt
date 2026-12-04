@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.example.m_nirog.ui.components.StaffLiveSyncEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,6 +83,7 @@ fun LabScreen(
     }
 
     LaunchedEffect(Unit) { vm.load() }
+    StaffLiveSyncEffect { vm.load(silent = true) }
 
     val rawVisible = when (filterTab) {
         1 -> s.queue.filter { it.status in setOf("SAMPLE_COLLECTED", "AT_LAB") }

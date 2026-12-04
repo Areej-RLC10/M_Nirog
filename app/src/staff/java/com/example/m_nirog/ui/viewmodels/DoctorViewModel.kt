@@ -37,9 +37,9 @@ class DoctorViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(DoctorUiState())
     val state: StateFlow<DoctorUiState> = _state.asStateFlow()
 
-    fun load() {
+    fun load(silent: Boolean = false) {
         viewModelScope.launch {
-            _state.update { it.copy(busy = true, error = null) }
+            if (!silent) _state.update { it.copy(busy = true, error = null) }
             runCatching {
                 val sessObj = JSONObject(api.get("/me/session"))
                 val session = StaffSessionInfo(
@@ -54,9 +54,9 @@ class DoctorViewModel(app: Application) : AndroidViewModel(app) {
                 val queue = parseQueue(JSONArray(api.get("/doctor/queue")))
                 session to queue
             }.onSuccess { (session, list) ->
-                _state.update { it.copy(session = session, queue = list, busy = false) }
+                _state.update { it.copy(session = session, queue = list, busy = if (silent) it.busy else false) }
             }.onFailure { e ->
-                _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
+                if (!silent) _state.update { it.copy(busy = false, error = e.friendlyMessage()) }
             }
         }
     }

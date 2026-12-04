@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import com.example.m_nirog.ui.components.StaffLiveSyncEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -109,6 +110,7 @@ fun PickerPickupsScreen(
     var filterTab by rememberSaveable { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) { vm.load() }
+    StaffLiveSyncEffect { vm.load(silent = true) }
 
     NirogScaffold(
         title = stringResource(R.string.picker_pickups_title),

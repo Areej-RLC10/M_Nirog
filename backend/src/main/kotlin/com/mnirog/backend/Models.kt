@@ -558,6 +558,34 @@ data class TogglePackageStatusRequest(
 )
 
 @Serializable
+data class AdminCloseDayRequest(
+    val dateIso: String,
+    val city: String = "ALL",
+    val reason: String = "",
+)
+
+@Serializable
+data class AdminCloseDayResponse(
+    val updated: Int,
+    val dateIso: String,
+)
+
+@Serializable
+data class AdminGenerateSlotsRequest(
+    val startDateIso: String = "",
+    val days: Int = 7,
+    val capacity: Int = 6,
+    val city: String = "ALL",
+)
+
+@Serializable
+data class AdminGenerateSlotsResponse(
+    val created: Int,
+    val startDateIso: String,
+    val days: Int,
+)
+
+@Serializable
 data class AdminSlotDto(
     val id: String,
     val city: String,

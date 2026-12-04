@@ -715,6 +715,8 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
     var creatingPkg by remember { mutableStateOf(false) }
     var editingSlot by remember { mutableStateOf<AdminSlotItem?>(null) }
     var slotCityFilter by rememberSaveable { mutableStateOf("ALL") }
+    var slotQuery by rememberSaveable { mutableStateOf("") }
+    var showAllSlots by rememberSaveable { mutableStateOf(false) }
 
     PrimaryButton("+ Create Package", onClick = { creatingPkg = true })
     s.packages.forEach { pkg ->
@@ -751,12 +753,43 @@ private fun AdminCatalogTab(s: AdminUiState, vm: AdminViewModel) {
         SelectionPill("Kathmandu", slotCityFilter == "KTM", { slotCityFilter = "KTM" })
         SelectionPill("Pokhara", slotCityFilter == "PKR", { slotCityFilter = "PKR" })
     }
-    val filteredSlots = s.slots.filter { slotCityFilter == "ALL" || it.city == slotCityFilter }
-    filteredSlots.take(18).forEach { slot ->
+    SearchFilterBar(
+        query = slotQuery,
+        onQueryChange = { slotQuery = it },
+        placeholder = "Search slots by date (YYYY-MM-DD) or time",
+    )
+    val sq = slotQuery.trim().lowercase()
+    val filteredSlots = s.slots.filter { slot ->
+        (slotCityFilter == "ALL" || slot.city == slotCityFilter) &&
+            (sq.isEmpty() || slot.dateIso.lowercase().contains(sq) || slot.label.lowercase().contains(sq))
+    }
+    val visibleSlots = if (showAllSlots || sq.isNotEmpty()) filteredSlots else filteredSlots.take(18)
+    visibleSlots.forEach { slot ->
         InfoCard {
-            SummaryRow("${slot.city} · ${slot.dateIso} (${slot.label})", "${slot.bookedCount}/${slot.capacity} booked")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${slot.city} · ${slot.dateIso} (${slot.label})",
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                MetadataPill(
+                    text = if (slot.capacity == 0) "Closed" else "${slot.bookedCount}/${slot.capacity} booked",
+                    containerColor = if (slot.capacity == 0) NirogTokens.UrgentContainer else NirogTokens.MintSurface,
+                    contentColor = if (slot.capacity == 0) NirogTokens.Urgent else NirogTokens.Primary,
+                )
+            }
             SecondaryButton("Update Capacity", onClick = { editingSlot = slot })
         }
+    }
+    if (sq.isEmpty() && filteredSlots.size > 18) {
+        SecondaryButton(
+            text = if (showAllSlots) "Show fewer slots" else "Show all ${filteredSlots.size} upcoming slots",
+            onClick = { showAllSlots = !showAllSlots },
+        )
     }
 
     if (creatingPkg || editingPkg != null) {

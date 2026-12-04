@@ -72,10 +72,19 @@ fun DoctorScreen(
             }
         },
     ) {
-        if (s.session.nmcNumber.isNotBlank()) {
+        val canPracticeAsDoctor = s.session.role == "DOCTOR" && s.session.nmcNumber.isNotBlank()
+        if (canPracticeAsDoctor) {
             InfoCard(containerColor = NirogTokens.HeroMint) {
                 SummaryRow("Physician", s.session.fullName.ifBlank { s.session.phone })
                 SummaryRow("NMC Reg No.", s.session.nmcNumber)
+            }
+        } else {
+            InfoCard(containerColor = NirogTokens.WarningContainer) {
+                Text(
+                    "View-only Admin access — sign in with a verified Doctor account (NMC linked) to claim or sign off clinical reports.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NirogTokens.DeepText,
+                )
             }
         }
         Row(
@@ -189,7 +198,7 @@ fun DoctorScreen(
                     SummaryRow("Package", item.packageName)
                     SummaryRow("Date & City", "${item.dateLabel} · ${item.city}")
                     SummaryRow("Biomarkers", "${item.values.size} values (${item.values.count { it.flag != "NORMAL" }} abnormal)")
-                    if (item.assignedDoctorId.isNullOrBlank()) {
+                    if (item.assignedDoctorId.isNullOrBlank() && canPracticeAsDoctor) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             SecondaryButton(
                                 text = "Claim case",
@@ -205,7 +214,7 @@ fun DoctorScreen(
                         }
                     } else {
                         PrimaryButton(
-                            text = "Open clinical review",
+                            text = if (canPracticeAsDoctor) "Open clinical review" else "View case (Read-only)",
                             onClick = { vm.clearFeedback(); onOpenReview(item.bookingId) },
                         )
                     }
@@ -302,76 +311,81 @@ fun DoctorReviewScreen(
             }
         }
 
-        InfoCard {
-            Text("Medical Advice & Signature", fontWeight = FontWeight.Bold)
-            if (s.session.nmcNumber.isBlank()) {
+        val canPracticeAsDoctor = s.session.role == "DOCTOR" && s.session.nmcNumber.isNotBlank()
+        if (!canPracticeAsDoctor) {
+            InfoCard(containerColor = NirogTokens.WarningContainer) {
+                Text("View-Only Admin Access", fontWeight = FontWeight.Bold, color = NirogTokens.DeepText)
                 Text(
-                    "No NMC registration is linked to this account. Enter a valid physician name and NMC number to sign off.",
+                    "Only a verified Doctor account with a linked NMC registration number can enter medical advice, return cases to the lab, or sign off reports.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = NirogTokens.SecondaryText,
+                    color = NirogTokens.DeepText,
                 )
             }
-            val nmcTrim = nmcNumber.trim()
-            val nmcInvalid = nmcTrim.isBlank() || nmcTrim.any { !it.isDigit() } || nmcTrim.length < 3
-            OutlinedTextField(
-                value = doctorName,
-                onValueChange = { doctorName = it },
-                label = { Text("Doctor Name") },
-                isError = doctorName.isBlank(),
-                supportingText = if (doctorName.isBlank()) ({ Text("Doctor name is required") }) else null,
-                singleLine = true,
-                shape = RoundedCornerShape(NirogTokens.InputRadius),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = nmcNumber,
-                onValueChange = { nmcNumber = it },
-                label = { Text("NMC Registration Number") },
-                isError = nmcInvalid,
-                supportingText = if (nmcInvalid) ({ Text("Enter valid numeric NMC registration number") }) else null,
-                singleLine = true,
-                shape = RoundedCornerShape(NirogTokens.InputRadius),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = advice,
-                onValueChange = { advice = it },
-                label = { Text("Clinical Interpretation & Next Steps") },
-                isError = advice.isBlank(),
-                supportingText = if (advice.isBlank()) ({ Text("Clinical advice is required before sign-off") }) else null,
-                minLines = 3,
-                shape = RoundedCornerShape(NirogTokens.InputRadius),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Flag Report as Urgent", fontWeight = FontWeight.SemiBold)
-                Switch(checked = urgent, onCheckedChange = { urgent = it })
+        } else {
+            InfoCard {
+                Text("Medical Advice & Signature", fontWeight = FontWeight.Bold)
+                val nmcTrim = nmcNumber.trim()
+                val nmcInvalid = nmcTrim.isBlank() || nmcTrim.any { !it.isDigit() } || nmcTrim.length < 3
+                OutlinedTextField(
+                    value = doctorName,
+                    onValueChange = { doctorName = it },
+                    label = { Text("Doctor Name") },
+                    isError = doctorName.isBlank(),
+                    supportingText = if (doctorName.isBlank()) ({ Text("Doctor name is required") }) else null,
+                    singleLine = true,
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = nmcNumber,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("NMC Registration Number (Verified)") },
+                    isError = nmcInvalid,
+                    singleLine = true,
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = advice,
+                    onValueChange = { advice = it },
+                    label = { Text("Clinical Interpretation & Next Steps") },
+                    isError = advice.isBlank(),
+                    supportingText = if (advice.isBlank()) ({ Text("Clinical advice is required before sign-off") }) else null,
+                    minLines = 3,
+                    shape = RoundedCornerShape(NirogTokens.InputRadius),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Flag Report as Urgent", fontWeight = FontWeight.SemiBold)
+                    Switch(checked = urgent, onCheckedChange = { urgent = it })
+                }
             }
+
+            val nmcTrimSubmit = nmcNumber.trim()
+            val canSign = item.status == "DOCTOR_REVIEW" &&
+                doctorName.isNotBlank() &&
+                advice.isNotBlank() &&
+                nmcTrimSubmit.length >= 3 &&
+                nmcTrimSubmit.all { it.isDigit() }
+
+            PrimaryButton(
+                text = "Sign & Complete Report",
+                loading = s.busy,
+                enabled = canSign,
+                onClick = { showSignConfirm = true },
+            )
+
+            SecondaryButton(
+                text = "Return to Lab for Correction",
+                urgent = true,
+                onClick = { showReturnDialog = true },
+            )
         }
-
-        val nmcTrimSubmit = nmcNumber.trim()
-        val canSign = item.status == "DOCTOR_REVIEW" &&
-            doctorName.isNotBlank() &&
-            advice.isNotBlank() &&
-            nmcTrimSubmit.length >= 3 &&
-            nmcTrimSubmit.all { it.isDigit() }
-
-        PrimaryButton(
-            text = "Sign & Complete Report",
-            loading = s.busy,
-            enabled = canSign,
-            onClick = { showSignConfirm = true },
-        )
-
-        SecondaryButton(
-            text = "Return to Lab for Correction",
-            urgent = true,
-            onClick = { showReturnDialog = true },
-        )
     }
 
     if (showSignConfirm) {

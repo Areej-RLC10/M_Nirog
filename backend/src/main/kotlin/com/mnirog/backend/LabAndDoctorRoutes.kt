@@ -579,6 +579,13 @@ fun Route.registerDoctorRoutes() {
     post("/bookings/{id}/claim") {
         val actor = call.activeUser()
         val bookingId = call.parameters["id"]!!
+        if (actor.role != UserRole.DOCTOR || actor.nmcNumber.isBlank()) {
+            call.respond(
+                HttpStatusCode.Forbidden,
+                ErrorResponse("PHYSICIAN_REQUIRED", "Only a Doctor account with a verified NMC registration can claim clinical cases."),
+            )
+            return@post
+        }
         val now = System.currentTimeMillis()
         val outcome = Database.transaction { conn ->
             val row = conn.prepareStatement(
@@ -625,10 +632,17 @@ fun Route.registerDoctorRoutes() {
     post("/bookings/{id}/complete") {
         val actor = call.activeUser()
         val bookingId = call.parameters["id"]!!
+        if (actor.role != UserRole.DOCTOR || actor.nmcNumber.isBlank()) {
+            call.respond(
+                HttpStatusCode.Forbidden,
+                ErrorResponse("PHYSICIAN_REQUIRED", "Only a Doctor account with a verified NMC registration can sign off clinical reports."),
+            )
+            return@post
+        }
         val req = call.receive<DoctorCompleteRequest>()
         val advice = req.advice.trim()
-        val nmc = req.nmcNumber?.trim()?.takeIf { it.isNotBlank() } ?: actor.nmcNumber.trim()
-        val doctorName = req.doctorName?.trim()?.takeIf { it.isNotBlank() } ?: actor.fullName.ifBlank { "Dr. M-Nirog" }
+        val nmc = actor.nmcNumber.trim()
+        val doctorName = actor.fullName.trim().ifBlank { req.doctorName?.trim().orEmpty() }.ifBlank { "Dr. M-Nirog" }
         if (advice.isBlank()) {
             call.respond(HttpStatusCode.BadRequest, ErrorResponse("VALIDATION_ERROR", "Enter clinical advice before signing off."))
             return@post
@@ -731,6 +745,13 @@ fun Route.registerDoctorRoutes() {
     post("/bookings/{id}/return-to-lab") {
         val actor = call.activeUser()
         val bookingId = call.parameters["id"]!!
+        if (actor.role != UserRole.DOCTOR || actor.nmcNumber.isBlank()) {
+            call.respond(
+                HttpStatusCode.Forbidden,
+                ErrorResponse("PHYSICIAN_REQUIRED", "Only a Doctor account with a verified NMC registration can return reports to the lab."),
+            )
+            return@post
+        }
         val req = call.receive<DoctorReturnRequest>()
         val reason = req.reason.trim()
         if (reason.isBlank()) {

@@ -123,9 +123,10 @@ fun HimalayanRidgeBackdrop(
     frontRidgeColor: Color = Color(0xFFC5E6DF),
     animateAmbient: Boolean = false,
 ) {
+    val runAmbient = animateAmbient && rememberAnimationsEnabled()
     val drift: Float
     val glow: Float
-    if (animateAmbient) {
+    if (runAmbient) {
         val transition = rememberInfiniteTransition(label = "himalayanAmbient")
         drift = transition.animateFloat(
             initialValue = -1f,
@@ -153,7 +154,7 @@ fun HimalayanRidgeBackdrop(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        if (animateAmbient) {
+        if (runAmbient) {
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(

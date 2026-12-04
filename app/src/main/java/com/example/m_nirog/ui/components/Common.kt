@@ -25,6 +25,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.ui.text.TextStyle
 import android.content.Context
+import android.provider.Settings
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -48,6 +49,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,6 +63,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -112,10 +116,12 @@ fun NirogScaffold(
     isRefreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 title = {
@@ -583,28 +589,78 @@ fun MetadataPill(
 }
 
 @Composable
+fun rememberAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        }.getOrDefault(true)
+    }
+}
+
+@Composable
+fun StickyActionBar(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        shadowElevation = 6.dp,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            HorizontalDivider(color = NirogTokens.CardBorder)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NirogTokens.CardPadding, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
 fun LoadingSkeletonCard(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val shift by transition.animateFloat(
-        initialValue = -300f,
-        targetValue = 900f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1150, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shimmerShift",
-    )
-    val shimmerBrush = Brush.linearGradient(
-        colors = listOf(
-            NirogTokens.HeroMint,
-            NirogTokens.MintSurface,
-            Color.White,
-            NirogTokens.MintSurface,
-            NirogTokens.HeroMint,
-        ),
-        start = Offset(shift, 0f),
-        end = Offset(shift + 320f, 160f),
-    )
+    val animationsEnabled = rememberAnimationsEnabled()
+    val shimmerBrush = if (animationsEnabled) {
+        val transition = rememberInfiniteTransition(label = "shimmer")
+        val shift by transition.animateFloat(
+            initialValue = -300f,
+            targetValue = 900f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "shimmerShift",
+        )
+        Brush.linearGradient(
+            colors = listOf(
+                NirogTokens.HeroMint,
+                NirogTokens.MintSurface,
+                Color.White,
+                NirogTokens.MintSurface,
+                NirogTokens.HeroMint,
+            ),
+            start = Offset(shift, 0f),
+            end = Offset(shift + 320f, 160f),
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(NirogTokens.HeroMint, NirogTokens.MintSurface),
+        )
+    }
     InfoCard(modifier = modifier, containerColor = Color.White) {
         Box(
             modifier = Modifier

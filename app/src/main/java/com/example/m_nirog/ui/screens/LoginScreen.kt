@@ -4,24 +4,31 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.BuildConfig
 import com.example.m_nirog.R
@@ -38,7 +45,32 @@ import com.example.m_nirog.ui.viewmodels.AuthViewModel
 @Composable
 fun LoginScreen(vm: AuthViewModel, onLoggedIn: () -> Unit) {
     val s by vm.state.collectAsState()
+    var legalDialog by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(s.loggedIn) { if (s.loggedIn) onLoggedIn() }
+
+    if (legalDialog != null) {
+        val isTerms = legalDialog == "terms"
+        AlertDialog(
+            onDismissRequest = { legalDialog = null },
+            title = { Text(if (isTerms) "Terms of Service" else "Privacy Policy") },
+            text = {
+                Text(
+                    if (isTerms) {
+                        "By signing in to M-Nirog, you agree to provide accurate contact and address details for home sample collection and diagnostic reporting. Lab findings and doctor suggestions are for clinical follow-up; seek emergency care immediately for urgent symptoms."
+                    } else {
+                        "M-Nirog collects only the phone number, pickup address, and booking details needed to coordinate sample collection, verify Khalti payments, and deliver physician-reviewed reports. Records are accessible only to authorized clinical staff involved in your care."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NirogTokens.SecondaryText,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { legalDialog = null }) {
+                    Text("Close", color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+        )
+    }
 
     val brandSubtitle = if (BuildConfig.IS_STAFF_APP) {
         "M-Nirog Staff · Internal Operations"
@@ -127,6 +159,42 @@ fun LoginScreen(vm: AuthViewModel, onLoggedIn: () -> Unit) {
             ErrorText(s.error)
             PrimaryButton(stringResource(R.string.verify_continue), onClick = vm::verify, enabled = !s.busy, loading = s.busy)
             SecondaryButton("Use a different number", onClick = vm::changePhone, enabled = !s.busy)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "By continuing, you agree to M-Nirog's",
+                style = MaterialTheme.typography.bodySmall,
+                color = NirogTokens.SecondaryText,
+                textAlign = TextAlign.Center,
+            )
+            Row(
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { legalDialog = "terms" }) {
+                    Text(
+                        "Terms of Service",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NirogTokens.Primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Text("·", style = MaterialTheme.typography.bodySmall, color = NirogTokens.SecondaryText)
+                TextButton(onClick = { legalDialog = "privacy" }) {
+                    Text(
+                        "Privacy Policy",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NirogTokens.Primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }

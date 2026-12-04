@@ -2,6 +2,7 @@ package com.example.m_nirog.ui.screens
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -13,14 +14,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.m_nirog.models.City
+import com.example.m_nirog.ui.components.AnimatedNprText
 import com.example.m_nirog.ui.components.BookingStepProgress
 import com.example.m_nirog.ui.components.ErrorText
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SelectionPill
+import com.example.m_nirog.ui.components.StickyActionBar
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.BookingViewModel
 import com.example.m_nirog.ui.viewmodels.ProfileViewModel
@@ -47,7 +53,53 @@ fun SlotAddressScreen(
         allSaved
     }
 
-    NirogScaffold("Date, time and address", onBack) {
+    val pkg = s.selectedPackage
+    val slotSummary = listOfNotNull(
+        s.city?.label,
+        s.day?.label,
+        s.slot?.label,
+    ).joinToString(" · ")
+
+    NirogScaffold(
+        title = "Date, time and address",
+        onBack = onBack,
+        bottomBar = {
+            StickyActionBar {
+                ErrorText(s.error, onRetry = { vm.loadDays() })
+                if (pkg != null || slotSummary.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            if (pkg != null) {
+                                Text(
+                                    pkg.name,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = NirogTokens.DeepText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = slotSummary.ifBlank { "Select city, date & time slot" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = NirogTokens.SecondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (pkg != null) {
+                            AnimatedNprText(pricePaisa = pkg.pricePaisa)
+                        }
+                    }
+                }
+                PrimaryButton("Continue", onContinue, enabled = s.canContinue)
+            }
+        },
+    ) {
         BookingStepProgress(step = 2, label = "Date, slot & address")
         Text("City", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -130,7 +182,5 @@ fun SlotAddressScreen(
             shape = RoundedCornerShape(NirogTokens.InputRadius),
             modifier = Modifier.fillMaxWidth(),
         )
-        ErrorText(s.error, onRetry = { vm.loadDays() })
-        PrimaryButton("Continue", onContinue, enabled = s.canContinue)
     }
 }

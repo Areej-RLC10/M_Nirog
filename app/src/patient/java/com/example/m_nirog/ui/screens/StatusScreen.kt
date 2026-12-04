@@ -3,6 +3,7 @@ package com.example.m_nirog.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -65,6 +66,7 @@ import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
 import com.example.m_nirog.ui.components.SecondaryButton
 import com.example.m_nirog.ui.components.SummaryRow
+import com.example.m_nirog.ui.components.rememberAnimationsEnabled
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.BookingViewModel
 import kotlinx.coroutines.delay
@@ -679,24 +681,65 @@ private fun CancelSection(
     onCancel: () -> Unit,
     onCallSupport: () -> Unit,
 ) {
+    var showSupportDialog by remember { mutableStateOf(false) }
+    if (showSupportDialog) {
+        AlertDialog(
+            onDismissRequest = { showSupportDialog = false },
+            title = { Text("Need to cancel?") },
+            text = {
+                Text(
+                    "A sample collector has already been assigned to your booking. Call support and our team will help cancel or reschedule.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSupportDialog = false
+                        onCallSupport()
+                    },
+                ) {
+                    Text("Call support", color = NirogTokens.Primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSupportDialog = false }) {
+                    Text("Keep booking", color = NirogTokens.SecondaryText)
+                }
+            },
+        )
+    }
     when (status) {
         BookingStatus.PENDING_PAYMENT, BookingStatus.PAID -> {
-            SecondaryButton("Cancel booking", onCancel)
-            Text(
-                "Free cancellation until a sample collector is assigned.",
-                style = MaterialTheme.typography.bodySmall,
-                color = NirogTokens.SecondaryText,
-            )
-        }
-        BookingStatus.PICKER_ASSIGNED, BookingStatus.SAMPLE_COLLECTED, BookingStatus.AT_LAB, BookingStatus.TESTING -> {
-            InfoCard(containerColor = NirogTokens.HeroMint) {
-                Text("To cancel, please call support", fontWeight = FontWeight.SemiBold)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                TextButton(onClick = onCancel) {
+                    Text(
+                        "Cancel booking",
+                        color = NirogTokens.Urgent,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
                 Text(
-                    "A sample collector has already been assigned to your booking. Our support team can help cancel or reschedule.",
+                    "Free cancellation until a sample collector is assigned.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NirogTokens.SecondaryText,
                 )
-                SecondaryButton("Call support", onClick = onCallSupport)
+            }
+        }
+        BookingStatus.PICKER_ASSIGNED, BookingStatus.SAMPLE_COLLECTED, BookingStatus.AT_LAB, BookingStatus.TESTING -> {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextButton(onClick = { showSupportDialog = true }) {
+                    Text(
+                        "Need to cancel? Contact support",
+                        color = NirogTokens.SecondaryText,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
         }
         else -> Unit
@@ -708,10 +751,45 @@ private fun Timeline(
     booking: Booking,
     onCallPicker: (String) -> Unit,
 ) {
+    var expanded by remember(booking.id) { mutableStateOf(false) }
     val currentIndex = TimelineSteps.indexOf(booking.status.timelineAnchor)
     val allDone = booking.status == BookingStatus.COMPLETED
-    Column {
-        TimelineSteps.forEachIndexed { i, step ->
+    val canCollapse = !allDone && currentIndex in TimelineSteps.indices && TimelineSteps.size > 2
+    val visibleIndices = if (canCollapse && !expanded) {
+        listOfNotNull(
+            currentIndex,
+            (currentIndex + 1).takeIf { it < TimelineSteps.size },
+        )
+    } else {
+        TimelineSteps.indices.toList()
+    }
+    Column(modifier = Modifier.animateContentSize()) {
+        if (canCollapse) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (expanded) {
+                        "Full journey (${TimelineSteps.size} steps)"
+                    } else {
+                        "Now & next · Step ${currentIndex + 1} of ${TimelineSteps.size}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NirogTokens.SecondaryText,
+                )
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(
+                        text = if (expanded) "Show less" else "Show all steps",
+                        color = NirogTokens.Primary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        visibleIndices.forEachIndexed { pos, i ->
+            val step = TimelineSteps[i]
             val state = when {
                 allDone -> StepState.Done
                 currentIndex < 0 -> StepState.Todo
@@ -726,7 +804,7 @@ private fun Timeline(
                 pickerName = if (isPickerStep) booking.pickerName else null,
                 pickerPhone = if (isPickerStep) booking.pickerPhone else null,
                 state = state,
-                showConnector = i < TimelineSteps.lastIndex,
+                showConnector = pos < visibleIndices.lastIndex,
                 connectorCompleted = nextDone,
                 onCallPicker = onCallPicker,
             )
@@ -780,25 +858,33 @@ private fun StepRow(
                     )
                 }
                 StepState.Current -> {
-                    val pulse = rememberInfiniteTransition(label = "stepPulse")
-                    val haloScale by pulse.animateFloat(
-                        initialValue = 1f,
-                        targetValue = 1.45f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(1400),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "haloScale",
-                    )
-                    val haloAlpha by pulse.animateFloat(
-                        initialValue = 0.45f,
-                        targetValue = 0f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(1400),
-                            repeatMode = RepeatMode.Restart,
-                        ),
-                        label = "haloAlpha",
-                    )
+                    val animationsEnabled = rememberAnimationsEnabled()
+                    val haloScale: Float
+                    val haloAlpha: Float
+                    if (animationsEnabled) {
+                        val pulse = rememberInfiniteTransition(label = "stepPulse")
+                        haloScale = pulse.animateFloat(
+                            initialValue = 1f,
+                            targetValue = 1.45f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(1400),
+                                repeatMode = RepeatMode.Restart,
+                            ),
+                            label = "haloScale",
+                        ).value
+                        haloAlpha = pulse.animateFloat(
+                            initialValue = 0.45f,
+                            targetValue = 0f,
+                            animationSpec = infiniteRepeatable(
+                                animation = tween(1400),
+                                repeatMode = RepeatMode.Restart,
+                            ),
+                            label = "haloAlpha",
+                        ).value
+                    } else {
+                        haloScale = 1f
+                        haloAlpha = 0f
+                    }
                     Box(
                         modifier = Modifier.size(22.dp),
                         contentAlignment = Alignment.Center,

@@ -34,6 +34,7 @@ import com.example.m_nirog.core.NepalTime
 import com.example.m_nirog.models.NotificationItem
 import com.example.m_nirog.ui.components.HimalayanRidgeBackdrop
 import com.example.m_nirog.ui.components.InfoCard
+import com.example.m_nirog.ui.components.LoadingSkeletonCard
 import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.design.NirogTokens
@@ -99,7 +100,10 @@ fun AlertsScreen(
             }
         },
     ) {
-        if (s.notifications.isEmpty()) {
+        if (s.refreshing && s.notifications.isEmpty()) {
+            LoadingSkeletonCard()
+            LoadingSkeletonCard()
+        } else if (s.notifications.isEmpty()) {
             InfoCard(containerColor = NirogTokens.HeroMint) {
                 Box(
                     modifier = Modifier

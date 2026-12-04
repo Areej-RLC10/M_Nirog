@@ -2,10 +2,12 @@ package com.example.m_nirog.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -15,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -30,7 +34,7 @@ import com.example.m_nirog.ui.components.KhaltiWebViewDialog
 import com.example.m_nirog.ui.components.NirogIcons
 import com.example.m_nirog.ui.components.NirogScaffold
 import com.example.m_nirog.ui.components.PrimaryButton
-import com.example.m_nirog.ui.components.SecondaryButton
+import com.example.m_nirog.ui.components.StickyActionBar
 import com.example.m_nirog.ui.components.SummaryRow
 import com.example.m_nirog.ui.design.NirogTokens
 import com.example.m_nirog.ui.viewmodels.BookingViewModel
@@ -56,7 +60,13 @@ fun OrderSummaryScreen(
             now = System.currentTimeMillis()
         }
     }
-    LaunchedEffect(booking?.status) { if (booking?.status?.isPaymentConfirmed == true) onPaid() }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(booking?.status) {
+        if (booking?.status?.isPaymentConfirmed == true) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onPaid()
+        }
+    }
     LaunchedEffect(holdOver) { if (holdOver) vm.expire() }
 
     val khaltiSession = s.khaltiSession
@@ -71,9 +81,74 @@ fun OrderSummaryScreen(
         )
     }
 
+    val showBottomBar = s.error != null ||
+        booking?.status == null ||
+        booking.status == BookingStatus.PENDING_PAYMENT ||
+        booking.status == BookingStatus.EXPIRED
+
     NirogScaffold(
         title = stringResource(R.string.order_summary_title),
         onBack = if (booking == null) onBack else null,
+        bottomBar = {
+            if (showBottomBar) {
+                StickyActionBar {
+                    ErrorText(s.error)
+                    when (booking?.status) {
+                        null -> {
+                            val pkg = s.selectedPackage
+                            if (pkg != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        "Total payable",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = NirogTokens.SecondaryText,
+                                    )
+                                    AnimatedNprText(pricePaisa = pkg.pricePaisa)
+                                }
+                            }
+                            PrimaryButton(
+                                stringResource(R.string.proceed_to_pay),
+                                vm::createBooking,
+                                loading = s.busy,
+                            )
+                        }
+                        BookingStatus.PENDING_PAYMENT -> {
+                            PrimaryButton(
+                                text = "Pay with Khalti",
+                                onClick = vm::payWithKhalti,
+                                enabled = holdLeft > 0,
+                                loading = s.busy,
+                                khalti = true,
+                            )
+                            TextButton(
+                                onClick = {
+                                    vm.cancel()
+                                    onBack()
+                                },
+                                modifier = Modifier.align(Alignment.CenterHorizontally),
+                            ) {
+                                Text(
+                                    "Cancel booking",
+                                    color = NirogTokens.Urgent,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                        BookingStatus.EXPIRED -> {
+                            PrimaryButton(
+                                stringResource(R.string.choose_another_slot),
+                                onClick = { vm.startOver(); onBack() },
+                            )
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+        },
     ) {
         BookingStepProgress(step = 3, label = "Review & pay")
         InfoCard(containerColor = NirogTokens.HeroMint) {
@@ -102,28 +177,12 @@ fun OrderSummaryScreen(
                 }
             }
         }
-        ErrorText(s.error)
         when (booking?.status) {
-            null -> PrimaryButton(stringResource(R.string.proceed_to_pay), vm::createBooking, loading = s.busy)
             BookingStatus.PENDING_PAYMENT -> {
                 HoldCountdownCard(
                     heldText = stringResource(R.string.slot_held_for, (holdLeft / 60).toInt(), (holdLeft % 60).toInt()),
                     holdLeftSeconds = holdLeft,
                     hintText = stringResource(R.string.slot_hold_hint),
-                )
-                PrimaryButton(
-                    text = "Pay with Khalti",
-                    onClick = vm::payWithKhalti,
-                    enabled = holdLeft > 0,
-                    loading = s.busy,
-                    khalti = true,
-                )
-                SecondaryButton(
-                    text = "Cancel booking",
-                    onClick = {
-                        vm.cancel()
-                        onBack()
-                    },
                 )
             }
             BookingStatus.EXPIRED -> {
@@ -131,7 +190,6 @@ fun OrderSummaryScreen(
                     Text(stringResource(R.string.slot_hold_expired_title), fontWeight = FontWeight.SemiBold)
                     Text(stringResource(R.string.slot_hold_expired_body))
                 }
-                PrimaryButton(stringResource(R.string.choose_another_slot), onClick = { vm.startOver(); onBack() })
             }
             else -> Unit
         }
